@@ -1317,6 +1317,9 @@ bool handshakeComplete = false;   // true when both versions received and compat
 uint8_t psramspeed = 0;
 
 FLASHMEM void update_psram_speed(int speed_mhz) {
+#ifdef MDT_CIRCLE
+  psramspeed = speed_mhz; // no FlexSPI2 PSRAM, it is ordinary RAM
+#else
   // What clocks exist:
   static const int flexspio2_clock_speeds[] = { 396, 720, 665, 528 };
 
@@ -1345,6 +1348,7 @@ FLASHMEM void update_psram_speed(int speed_mhz) {
 
   // Turn FlexSPI2 clock back on
   CCM_CCGR7 |= CCM_CCGR7_FLEXSPI2(CCM_CCGR_ON);
+#endif
 }
 
 
@@ -1426,7 +1430,9 @@ FLASHMEM void setup()
 
 #ifdef PSRAM
 
-#ifndef LARGEPSRAM
+#if defined(MDT_CIRCLE)
+  update_psram_speed(132);
+#elif !defined(LARGEPSRAM)
   //Reset QSPI clock from 88Mhz to 132 Mhz.
   CCM_CCGR7 |= CCM_CCGR7_FLEXSPI2(CCM_CCGR_OFF);
   CCM_CBCMR = (CCM_CBCMR & ~(CCM_CBCMR_FLEXSPI2_PODF_MASK | CCM_CBCMR_FLEXSPI2_CLK_SEL_MASK))
@@ -1550,7 +1556,7 @@ FLASHMEM void setup()
   LOG.flush();
 #endif
 
-#ifdef PSRAM
+#if defined(PSRAM) && !defined(MDT_CIRCLE) // Circle: malloc() always returns zeroed memory
   // zero all malloccable RAM so crashes are deterministic
   std::vector<uint8_t*> blocks;
   int size = 10000;

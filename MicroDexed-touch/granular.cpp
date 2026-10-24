@@ -23,7 +23,7 @@ FLASHMEM ChromaticGranularVoice::ChromaticGranularVoice() {
     memset(&currentParams, 0, sizeof(currentParams));
 
     // Initialize organic variation parameters (simplified, no LFO)
-    uint32_t voiceSeed = (uint32_t)this + micros();
+    uint32_t voiceSeed = (uint32_t)(uintptr_t)this + micros();
     randState = (uint16_t)voiceSeed;
     voiceTimeOffset = randState % 10000;
 

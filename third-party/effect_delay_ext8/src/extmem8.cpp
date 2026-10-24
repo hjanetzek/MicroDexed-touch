@@ -256,7 +256,7 @@ FLASHMEM void AudioExtMem8::initialize(AudioEffectDelayMemoryType8_t type, uint3
 		case AUDIO_MEMORY8_HEAP:
 			mem = malloc(samples * SIZEOF_SAMPLE);
 			if (nullptr != mem)
-				memory_begin = (uint32_t) mem;
+				memory_begin = (uintptr_t) mem;
 			else
 				memory_begin = NOT_ENOUGH_MEMORY;
 			break;
@@ -266,7 +266,7 @@ FLASHMEM void AudioExtMem8::initialize(AudioEffectDelayMemoryType8_t type, uint3
 		case AUDIO_MEMORY8_EXTMEM:
 			mem = extmem_malloc(samples * SIZEOF_SAMPLE);
 			if (nullptr != mem)
-				memory_begin = (uint32_t) mem;
+				memory_begin = (uintptr_t) mem;
 			else
 				memory_begin = NOT_ENOUGH_MEMORY;
 			break;
