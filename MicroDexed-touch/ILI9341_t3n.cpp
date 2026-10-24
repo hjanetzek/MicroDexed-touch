@@ -1299,6 +1299,15 @@ FLASHMEM void ILI9341_t3n::drawChar(int16_t x, int16_t y, unsigned char c,
     ((y + 8 * size_y - 1) < 0))   // Clip top   TODO: is this correct?
     return;
 
+#ifdef MDT_CIRCLE
+  // Circle port: text at the panel's native resolution (real fonts);
+  // spaces, other sizes and codes fall through to the code below
+  if (c != 32 &&
+      CILI9341Emulator::Get()->DrawChar(x + _originx, y + _originy, c, fgcolor, bgcolor, size_x, size_y,
+        _displayclipx1, _displayclipy1, _displayclipx2, _displayclipy2))
+    return;
+#endif
+
   if (c == 32)
   {
     if (fgcolor == bgcolor)
