@@ -5496,6 +5496,10 @@ FLASHMEM void processIncomingSerial() {
 
 extern bool livemod_touch_state;
 
+#ifdef MDT_CIRCLE
+extern "C" int circle_take_shortcut(void); // port/app/mdt/mdtinput.cpp
+#endif
+
 FLASHMEM void lcdml_menu_control(void)
 {
 
@@ -5648,6 +5652,17 @@ FLASHMEM void lcdml_menu_control(void)
   }
   if (ra_panel_btn_l) { LCDML.BT_quit(); encoderDir[ENC_L].ButtonShort(true); ra_panel_btn_l = false; }
   if (ra_panel_btn_r) { LCDML.BT_enter(); encoderDir[ENC_R].ButtonShort(true); ra_panel_btn_r = false; }
+#ifdef MDT_CIRCLE
+  // Circle port: extra buttons of the board (Zynthian V4: S1..S4)
+  switch (circle_take_shortcut())
+  {
+  case 1: LCDML.MENU_goRoot(); break;
+  case 2: LCDML.OTHER_jumpToFunc(UI_func_voice_select); break;
+  case 3: LCDML.OTHER_jumpToFunc(UI_func_seq_pattern_editor); break;
+  case 4: LCDML.OTHER_jumpToFunc(UI_func_song); break;
+  default: break;
+  }
+#endif
   // Virtual L/R are handled here — outside the gamepad_millis gate — so fast repeat
   // from the joystick isn't throttled by gamepad_speed.
   if (ra_panel_virt_right || ra_panel_virt_left) {
