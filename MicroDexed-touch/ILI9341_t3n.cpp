@@ -796,6 +796,11 @@ FLASHMEM void ILI9341_t3n::begin(uint32_t spi_clock)
 FLASHMEM void ILI9341_t3n::drawCircle(int16_t x0, int16_t y0, int16_t r,
   uint16_t color)
 {
+#ifdef MDT_CIRCLE
+  CILI9341Emulator::Get()->DrawCircle(x0 + _originx, y0 + _originy, r, color, false,
+    _displayclipx1, _displayclipy1, _displayclipx2, _displayclipy2);
+  return;
+#endif
   int16_t f = 1 - r;
   int16_t ddF_x = 1;
   int16_t ddF_y = -2 * r;
@@ -913,6 +918,11 @@ FLASHMEM void ILI9341_t3n::fillCircle(int16_t x0, int16_t y0, int16_t r,
     console = false;
   }
 
+#ifdef MDT_CIRCLE
+  CILI9341Emulator::Get()->DrawCircle(x0 + _originx, y0 + _originy, r, color, true,
+    _displayclipx1, _displayclipy1, _displayclipx2, _displayclipy2);
+  return;
+#endif
   drawFastVLine(x0, y0 - r, 2 * r + 1, color);
   fillCircleHelper(x0, y0, r, 3, 0, color);
 }
@@ -1124,6 +1134,12 @@ void ILI9341_t3n::drawLine(int16_t x0, int16_t y0, int16_t x1, int16_t y1,
     }
     return;
   }
+
+#ifdef MDT_CIRCLE
+  CILI9341Emulator::Get()->DrawLine(x0 + _originx, y0 + _originy, x1 + _originx, y1 + _originy, color,
+    _displayclipx1, _displayclipy1, _displayclipx2, _displayclipy2);
+  return;
+#endif
 
   bool steep = abs(y1 - y0) > abs(x1 - x0);
   if (steep)
