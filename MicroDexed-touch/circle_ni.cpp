@@ -1,0 +1,100 @@
+// Hooks for external controllers in the Circle port (MDT_CIRCLE):
+// port/app/mdt/mdtnicontrol.cpp asks which instrument the current page
+// edits, starts/stops the sequencer and looks up pages to jump to.
+#ifdef MDT_CIRCLE
+
+#include "config.h"
+#include "UI.h"
+#include "sequencer.h"
+#include "livesequencer.h"
+#include "LCDMenuLib2.h"
+#include "microsynth.h"
+#include "braids.h"
+
+extern LCDMenuLib2 LCDML;
+extern sequencer_t seq;
+extern config_t configuration;
+extern uint8_t selected_instance_id;
+extern uint8_t microsynth_selected_instance;
+extern microsynth_t microsynth[NUM_MICROSYNTH];
+extern braids_t braids_osc;
+extern uint8_t drum_midi_channel;
+extern void handleStart(void);
+extern void handleStop(void);
+
+static bool isPage(LCDML_FuncPtr_pu8 func)
+{
+  return LCDML.FUNC_getID() == LCDML.OTHER_getIDFromFunction(func);
+}
+
+// The instrument the current page edits, like the on-screen keyboard's
+// preselection (virtual_keyboard_smart_preselect_mode): its MIDI channel
+// (0 = omni, 17 = off) and a short name; -1 if the page edits none.
+extern "C" int circle_follow_target(const char** name)
+{
+  if (isPage(UI_func_voice_select)) {
+    static const char* const names[] = { "DX1", "DX2", "DX3", "DX4" };
+    *name = names[selected_instance_id & 3];
+    return configuration.dexed[selected_instance_id].midi_channel;
+  }
+  if (isPage(UI_func_microsynth)) {
+    *name = microsynth_selected_instance ? "MS2" : "MS1";
+    return microsynth[microsynth_selected_instance].midi_channel;
+  }
+  if (isPage(UI_func_braids)) {
+    *name = "BRAIDS";
+    return braids_osc.midi_channel;
+  }
+  if (isPage(UI_func_epiano)) {
+    *name = "EPIANO";
+    return configuration.epiano.midi_channel;
+  }
+  if (isPage(UI_func_drums)) {
+    *name = "DRUMS";
+    return drum_midi_channel;
+  }
+  if (isPage(UI_func_seq_pattern_editor) || isPage(UI_func_seq_vel_editor)) {
+    if (seq.content_type[seq.active_pattern] == 0) {
+      *name = "DRUMS";
+      return drum_midi_channel;
+    }
+    *name = "DX1";
+    return configuration.dexed[0].midi_channel;
+  }
+  return -1;
+}
+
+// 0: start/stop, 1: stop
+extern "C" void circle_transport(int command)
+{
+  if (command == 0 && !seq.running)
+    handleStart();
+  else if (seq.running)
+    handleStop();
+}
+
+extern "C" int circle_is_running(void)
+{
+  return seq.running;
+}
+
+// LCDML id of a page by name, -1 if unknown
+extern "C" int circle_page_id(const char* page)
+{
+  static const struct { const char* name; LCDML_FuncPtr_pu8 func; } pages[] = {
+    { "arp", UI_func_arpeggio },
+    { "livesequencer", UI_func_livesequencer },
+    { "mixer", UI_func_mixer },
+    { "mutematrix", UI_func_seq_mute_matrix },
+    { "drums", UI_func_drums },
+    { "epiano", UI_func_epiano },
+    { "microsynth", UI_func_microsynth },
+    { "braids", UI_func_braids },
+  };
+  for (const auto& p : pages)
+    if (strcmp(p.name, page) == 0)
+      return LCDML.OTHER_getIDFromFunction(p.func);
+  return -1;
+}
+
+#endif
