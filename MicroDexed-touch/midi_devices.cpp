@@ -301,16 +301,15 @@ extern void apc_fader_control(uint8_t in1, uint8_t in2);
 extern void start_MIDI_input_timer();
 extern void stop_MIDI_input_timer();
 
-#ifdef MDT_CIRCLE
-#define MIDI_BY_APC "APC"
-extern "C" void circle_apc_led(uint8_t note, uint8_t colour, uint8_t channel);
+#ifdef MASCHINE_JAM
+#include "maschine_jam.h"
 #endif
 
 // is this message from the APC (and not e.g. a keyboard on channel 1)?
 static bool apc_source(const char* midi_device, byte inChannel)
 {
-#ifdef MDT_CIRCLE
-  return strcmp(MIDI_BY_APC, midi_device) == 0; // a Maschine Jam as APC (circle_ni.cpp)
+#ifdef MASCHINE_JAM
+  return strcmp(MIDI_BY_APC, midi_device) == 0; // the Maschine Jam takes the APC's place
 #else
   return strcmp(MIDI_BY_USB, midi_device) && inChannel == 1;
 #endif
@@ -318,8 +317,8 @@ static bool apc_source(const char* midi_device, byte inChannel)
 
 FLASHMEM void apc(uint8_t a, uint8_t b, uint8_t c)
 {
-#ifdef MDT_CIRCLE
-  circle_apc_led(a, b, c); // to the Maschine Jam, if any
+#ifdef MASCHINE_JAM
+  maschine_jam_led(a, b, c);
   return;
 #endif
 #if (APC != 1) // regular apc mini mk2
@@ -1826,6 +1825,9 @@ void check_midi_devices(void)
   checkAllUSBMIDI();  // Check all USB MIDI devices
 #ifdef MY_KONTROL
   mykontrol_loop();
+#endif
+#ifdef MASCHINE_JAM
+  maschine_jam_loop();
 #endif
 #endif
 
