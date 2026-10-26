@@ -369,4 +369,57 @@ extern "C" int circle_page_id(const char* page)
   return -1;
 }
 
+// ---- a Maschine Jam as AKAI APC mini mk2 (port/MASCHINE_JAM_PLAN.md) ----
+// The port's adapter registers the LED handler (apc() -> circle_apc_led())
+// and feeds the Jam's controls as APC MIDI messages (circle_apc_input()).
+
+typedef void TCircleAPCLEDHandler(uint8_t note, uint8_t colour, uint8_t channel, void* param);
+static TCircleAPCLEDHandler* apc_led_handler;
+static void* apc_led_param;
+
+extern "C" void circle_apc_set_led_handler(TCircleAPCLEDHandler* handler, void* param)
+{
+  apc_led_param = param;
+  apc_led_handler = handler;
+}
+
+// from apc(): note, colour (velocity) and Arduino MIDI channel (1..16:
+// brightness / pulse / blink on the APC)
+extern "C" void circle_apc_led(uint8_t note, uint8_t colour, uint8_t channel)
+{
+  if (apc_led_handler)
+    apc_led_handler(note, colour, channel, apc_led_param);
+}
+
+#if defined APC
+#include "midi_devices.h"
+extern void handle_generic(byte inChannel, byte inData1, byte inData2, const char* midi_device, midi::MidiType event);
+extern uint8_t APC_MODE;
+extern uint8_t apc_scroll_message;
+extern bool apc_welcome_message;
+extern int apc_scroll_counter;
+#endif
+
+// an APC MIDI message (status 0x90, 0x80 or 0xB0, channel 1) from the loop context
+extern "C" void circle_apc_input(uint8_t status, uint8_t data1, uint8_t data2)
+{
+#if defined APC
+  handle_generic(1, data1, data2, "APC", (midi::MidiType)status);
+#endif
+}
+
+// the controller is connected: start in the pattern editor mode (without an
+// APC page opened, its buttons would do nothing) and show the welcome text,
+// which redraws the mode at its end
+extern "C" void circle_apc_attached(void)
+{
+#if defined APC
+  if (APC_MODE == APC_OFF)
+    APC_MODE = APC_PATTERN_EDITOR;
+  apc_scroll_counter = 0;
+  apc_welcome_message = true;
+  apc_scroll_message = true;
+#endif
+}
+
 #endif

@@ -172,7 +172,7 @@ using namespace TeensyTimerTool;
 #endif
 
 #if defined APC
-#include "APC.h"
+#include "apc.h"
 bool APC_BUTTONS_RIGHT[8];
 uint8_t APC_SAMPLE_SCROLL_OFFSET = 64;
 uint8_t APC_TONAL_SCROLL_OFFSET = 64;
