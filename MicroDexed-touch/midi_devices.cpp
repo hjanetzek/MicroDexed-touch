@@ -574,6 +574,7 @@ FLASHMEM void handle_generic(byte inChannel, byte inData1, byte inData2, const c
     char text[10];
 #endif
     bool _internal = false;
+    bool apc_control = false; // an APC control, not a note to play
 
     switch (event)
     {
@@ -591,22 +592,28 @@ FLASHMEM void handle_generic(byte inChannel, byte inData1, byte inData2, const c
                 else if ((inData1 < 24) && (seq.content_type[seq.active_pattern] == 1 || seq.content_type[seq.active_pattern] == 2)) // tonal instrument
                     inData1 = inData1 + APC_TONAL_SCROLL_OFFSET;
 
-                inChannel = apc_out_channel;
+                if (apc_out_channel == 99) // no note (99 would still reach omni instruments)
+                    apc_control = true;
+                else
+                    inChannel = apc_out_channel;
             }
             else
                 if (APC_MODE == APC_MUTE_MATRIX)
                 {
                     apc_NoteOn(inChannel, inData1, inData2);
+                    apc_control = true;
                 }
                 else
                     if (APC_MODE == APC_SONG)
                     {
                         apc_NoteOn(inChannel, inData1, inData2);
+                        apc_control = true;
                     }
         }
 #endif
 
-        handleNoteOnInput(inChannel, inData1, inData2, 0);
+        if (!apc_control)
+            handleNoteOnInput(inChannel, inData1, inData2, 0);
 
 #if defined APC
         if (APC_MODE == APC_PATTERN_EDITOR)
@@ -630,10 +637,13 @@ FLASHMEM void handle_generic(byte inChannel, byte inData1, byte inData2, const c
                 inData1 = inData1 + APC_TONAL_SCROLL_OFFSET;
             apc_print_right_buttons();
         }
+        else if (APC_MODE == APC_MUTE_MATRIX || APC_MODE == APC_SONG)
+            apc_control = true; // the note-on was not played either
         }
 #endif
 
-        handleNoteOff(inChannel, inData1, inData2, 0);
+        if (!apc_control)
+            handleNoteOff(inChannel, inData1, inData2, 0);
 
 #ifdef DEBUG
         strcpy(text, "NoteOff");
