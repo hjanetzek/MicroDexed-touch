@@ -34,6 +34,10 @@ void virtual_input_jump_root(void);                   // the main menu
 void virtual_input_jump_func(LCDML_FuncPtr_pu8 func); // a page by its function
 void virtual_input_jump_id(uint8_t id);               // a page by its LCDML id
 
+// shortcut button 1..4 (e.g. a board's extra buttons, the Zynthian V4's
+// S1..S4): main menu, voice select, pattern editor, song
+void virtual_input_shortcut(uint8_t button);
+
 // from lcdml_menu_control(), after the hardware encoders and buttons were read
 void virtual_input_menu_control(int8_t* encoder_position, bool* button);
 
