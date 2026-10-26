@@ -5443,10 +5443,6 @@ extern bool livemod_touch_state;
 
 #include "virtual_input.h"
 
-#ifdef MDT_CIRCLE
-extern "C" int circle_take_shortcut(void); // port/app/mdt/mdtinput.cpp
-#endif
-
 FLASHMEM void lcdml_menu_control(void)
 {
  
@@ -5613,21 +5609,6 @@ FLASHMEM void lcdml_menu_control(void)
   // external controllers (My Kontrol, ...): turns, pushes, page jumps
   virtual_input_menu_control(g_LCDML_CONTROL_Encoder_position, button);
 
-#ifdef MDT_CIRCLE
-  // Circle port: extra buttons of the board (Zynthian V4: S1..S4), and
-  // menu jumps for test automation (1000 + LCDML id)
-  int circle_shortcut = circle_take_shortcut();
-  if (circle_shortcut >= 1000)
-    LCDML.OTHER_jumpToID(circle_shortcut - 1000);
-  else switch (circle_shortcut)
-  {
-  case 1: LCDML.MENU_goRoot(); break;
-  case 2: LCDML.OTHER_jumpToFunc(UI_func_voice_select); break;
-  case 3: LCDML.OTHER_jumpToFunc(UI_func_seq_pattern_editor); break;
-  case 4: LCDML.OTHER_jumpToFunc(UI_func_song); break;
-  default: break;
-  }
-#endif
 
 #ifdef MUSIKANDMORE
   if (configuration.sys.vol_control && fm.wav_recorder_mode != 1)
