@@ -29661,3 +29661,8 @@ FLASHMEM void UI_func_mam_info(uint8_t param)
 #endif
 
 #include "ambient_garden_impl.h"
+
+bool ui_screensaver_running(void)
+{
+  return LCDML.FUNC_getID() == LCDML.OTHER_getIDFromFunction(mFunc_screensaver);
+}

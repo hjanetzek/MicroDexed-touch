@@ -174,6 +174,8 @@ void clear_song_playhead();
 void sub_song_print_tracknumbers();
 bool load_performance_and_check_midi(uint8_t perf);
 void setup_screensaver(void);
+// the screensaver is showing (e.g. a port lets the display sleep then)
+bool ui_screensaver_running(void);
 void print_voice_settings_in_dexed_voice_select(bool fullrefresh_text, bool fullrefresh_values);
 void print_voice_select_fav_search_button();
 void pattern_editor_menu_0();
