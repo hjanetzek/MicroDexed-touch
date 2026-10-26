@@ -40,6 +40,8 @@ void midiSendRealtime(midi::MidiType event);
 void midiNoteOn(uint8_t note, uint8_t velocity, uint8_t channel, uint8_t device);
 void midiNoteOff(uint8_t note, uint8_t velocity, uint8_t channel, uint8_t device);
 
+#define MAX_USB_MIDI_DEVICES 3
+
 #ifdef MIDI_DEVICE_USB_HOST
 class MIDIDevice;
 // Inside the USB host MIDI handlers: the device whose message is handled
