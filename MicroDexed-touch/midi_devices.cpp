@@ -298,8 +298,27 @@ extern void apc_fader_control(uint8_t in1, uint8_t in2);
 extern void start_MIDI_input_timer();
 extern void stop_MIDI_input_timer();
 
+#ifdef MDT_CIRCLE
+#define MIDI_BY_APC "APC"
+extern "C" void circle_apc_led(uint8_t note, uint8_t colour, uint8_t channel);
+#endif
+
+// is this message from the APC (and not e.g. a keyboard on channel 1)?
+static bool apc_source(const char* midi_device, byte inChannel)
+{
+#ifdef MDT_CIRCLE
+  return strcmp(MIDI_BY_APC, midi_device) == 0; // a Maschine Jam as APC (circle_ni.cpp)
+#else
+  return strcmp(MIDI_BY_USB, midi_device) && inChannel == 1;
+#endif
+}
+
 FLASHMEM void apc(uint8_t a, uint8_t b, uint8_t c)
 {
+#ifdef MDT_CIRCLE
+  circle_apc_led(a, b, c); // to the Maschine Jam, if any
+  return;
+#endif
 #if (APC != 1) // regular apc mini mk2
   midi_usb_1.sendNoteOn(a, b, c);
 #else
@@ -566,7 +585,7 @@ FLASHMEM void handle_generic(byte inChannel, byte inData1, byte inData2, const c
     {
     case midi::NoteOn:
 #if defined APC
-        if (strcmp(MIDI_BY_USB, midi_device) && inChannel == 1)
+        if (apc_source(midi_device, inChannel))
         {
             if (inData1 == APC_MINI_BUTTON_SHIFT) //shift key  122 or 98
                 apc_shift_key = true;
@@ -607,6 +626,8 @@ FLASHMEM void handle_generic(byte inChannel, byte inData1, byte inData2, const c
         
     case midi::NoteOff:
 #if defined APC
+        if (apc_source(midi_device, inChannel))
+        {
         if (inData1 == APC_MINI_BUTTON_SHIFT) //shift key  122 or 98
             apc_shift_key = false;
         if (APC_MODE == APC_PATTERN_EDITOR)
@@ -614,6 +635,7 @@ FLASHMEM void handle_generic(byte inChannel, byte inData1, byte inData2, const c
             if ((inData1 < 24) && (seq.content_type[seq.active_pattern] == 1 || seq.content_type[seq.active_pattern] == 2)) // tonal instrument
                 inData1 = inData1 + APC_TONAL_SCROLL_OFFSET;
             apc_print_right_buttons();
+        }
         }
 #endif
 
@@ -632,7 +654,7 @@ FLASHMEM void handle_generic(byte inChannel, byte inData1, byte inData2, const c
 #if defined APC
         if (APC_MODE == APC_PATTERN_EDITOR)
         {
-            if (strcmp(MIDI_BY_USB, midi_device) && inData1 >= 48 && inData1 < 56 && inChannel == 1) //fader 56 (global volume?) is not used
+            if (apc_source(midi_device, inChannel) && inData1 >= 48 && inData1 < 56) //fader 56 (global volume?) is not used
             {
                 apc_fader_control(inData1, inData2);
             }
