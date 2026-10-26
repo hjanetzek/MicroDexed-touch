@@ -134,13 +134,21 @@ FLASHMEM void midiSendToAllUSB(midi::MidiType event) {
   }
 }
 
+int8_t usb_midi_current = -1;
+
+MIDIDevice* usb_midi_current_device(void) {
+  return usb_midi_current >= 0 ? midi_usb_devices[usb_midi_current] : nullptr;
+}
+
 // Helper to check all USB MIDI devices
 FLASHMEM void checkAllUSBMIDI() {
   for (int i = 0; i < MAX_USB_MIDI_DEVICES; i++) {
     if (midi_usb_devices[i]) {
+      usb_midi_current = i;
       midi_usb_devices[i]->read();
     }
   }
+  usb_midi_current = -1;
 }
 #endif
 
@@ -1733,6 +1741,7 @@ FLASHMEM void setup_midi_devices(void)
   midi_usb_2.setHandlePitchChange(handlePitchBend_MIDI_DEVICE_USB_HOST);
   midi_usb_2.setHandleProgramChange(handleProgramChange_MIDI_DEVICE_USB_HOST);
   midi_usb_2.setHandleSystemExclusive(handleSystemExclusive_MIDI_DEVICE_USB_HOST);
+  midi_usb_2.setHandleAfterTouchPoly(handleAfterTouchPoly_MIDI_DEVICE_USB_HOST);
 
   midi_usb_3.setHandleNoteOn(handleNoteOn_MIDI_DEVICE_USB_HOST);
   midi_usb_3.setHandleNoteOff(handleNoteOff_MIDI_DEVICE_USB_HOST);
@@ -1741,6 +1750,7 @@ FLASHMEM void setup_midi_devices(void)
   midi_usb_3.setHandlePitchChange(handlePitchBend_MIDI_DEVICE_USB_HOST);
   midi_usb_3.setHandleProgramChange(handleProgramChange_MIDI_DEVICE_USB_HOST);
   midi_usb_3.setHandleSystemExclusive(handleSystemExclusive_MIDI_DEVICE_USB_HOST);
+  midi_usb_3.setHandleAfterTouchPoly(handleAfterTouchPoly_MIDI_DEVICE_USB_HOST);
 
 #ifdef DEBUG
   LOG.println(F("MIDI_DEVICE_USB_HOST enabled."));
