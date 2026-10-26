@@ -197,7 +197,7 @@ FLASHMEM void get_category_labels(uint8_t category, char* row1, char* row2) {
         row2[0] = '\0';
     }
     else if (strstr(name, ".") != NULL) {
-        char* dot = strstr(name, ".");
+        const char* dot = strstr(name, ".");
         uint8_t split = dot - name;
         strncpy(row1, name, split);
         row1[split] = '\0';

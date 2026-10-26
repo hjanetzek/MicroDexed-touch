@@ -98,3 +98,14 @@ EditableValueBase* EditableValueVector<T>::cycle(void) {
   }
   return this;
 }
+
+// the instantiations declared in editableValue.h
+template class EditableValue<uint16_t>;
+template class EditableValue<uint8_t>;
+template class EditableValue<int8_t>;
+template class EditableValueVector<uint16_t>;
+template class EditableValueVector<uint8_t>;
+template class EditableValueVector<int8_t>;
+template class EditableValueRange<uint16_t>;
+template class EditableValueRange<uint8_t>;
+template class EditableValueRange<int8_t>;
