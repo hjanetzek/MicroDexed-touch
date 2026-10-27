@@ -12,6 +12,15 @@
       (step velocities, sample volume, pan, ...), one colour per kind
     - LEDs: apc(note, colour, channel) -> Jam palette (port/tools/apc2jam.py),
       channel = brightness, pulse or blink
+   The Jam's own controls (not on the APC):
+    - Play: sequencer start / stop, Rec: recording on / off
+    - < > (bottom row): pattern down / up (the pattern editor mode)
+    - Step, Song, Mute: the APC's pattern editor, song, mute matrix mode
+    - main encoder: MDT's right encoder (push: enter, Shift + push: long
+      push); Tempo held + encoder: tempo
+    - D-pad: up / down = left encoder, left = back, right = enter (as a My
+      Kontrol keyboard's 4D encoder); Browse: voice select
+    - level meters: the master output
 
    The Jam has no MIDI interface, only HID. The platform's USB host driver
    claims its HID interface and connects it here: input reports to
@@ -53,8 +62,8 @@ bool maschine_jam_attached(void);
 // from apc(): an APC LED (note, colour, Arduino MIDI channel)
 void maschine_jam_led(uint8_t note, uint8_t colour, uint8_t channel);
 
-// test aid, e.g. for a control port: "" status, "test" (palette on the
-// pads), "clear", "pad <0..63> <colour>"
+// test aid, e.g. for a control port: "" status, "state" (APC mode, pattern,
+// tempo, transport), "test" (palette on the pads), "clear", "pad <0..63> <colour>"
 void maschine_jam_command(const char* args, char* reply, size_t size);
 
 #endif
