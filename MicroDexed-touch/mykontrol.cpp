@@ -122,9 +122,12 @@ static int shown_tempo = -1;
 enum { TargetDexed, TargetMicrosynth, TargetBraids, TargetEPiano, TargetDrums, TargetOther };
 static int target_kind = TargetDexed;
 
-FLASHMEM static bool is_page(LCDML_FuncPtr_pu8 func)
+FLASHMEM // 0xff: no page open (the menu), or a function that is not in this build's
+// menu; never a match
+static bool is_page(LCDML_FuncPtr_pu8 func)
 {
-  return LCDML.FUNC_getID() == LCDML.OTHER_getIDFromFunction(func);
+  const uint8_t id = LCDML.FUNC_getID();
+  return id != 0xff && id == LCDML.OTHER_getIDFromFunction(func);
 }
 
 // The instrument the current page edits, like the on-screen keyboard's
@@ -160,7 +163,12 @@ FLASHMEM static int follow_target(const char** name)
     *name = "DRUMS";
     return drum_midi_channel;
   }
-  if (is_page(UI_func_seq_pattern_editor) || is_page(UI_func_seq_vel_editor)) {
+  if (is_page(UI_func_drum_pattern_editor)) {
+    target_kind = TargetDrums;
+    *name = "DRUMS";
+    return drum_midi_channel;
+  }
+  if (is_page(UI_func_melodic_pattern_editor)) {
     if (seq.content_type[seq.active_pattern] == 0) {
       target_kind = TargetDrums;
       *name = "DRUMS";
@@ -523,7 +531,7 @@ FLASHMEM static void handle_button(unsigned control)
     break;
 
   case MK::ControlUndo:     virtual_input_jump_root(); break;
-  case MK::ControlLoop:     virtual_input_jump_func(UI_func_seq_pattern_editor); break;
+  case MK::ControlLoop:     virtual_input_jump_func(UI_func_mdtracker_pattern_editor); break; // as the main menu's PATT EDITOR
   case MK::ControlQuantize: virtual_input_jump_func(UI_func_song); break;
   case MK::ControlIdeas:    virtual_input_jump_func(UI_func_livesequencer); break;
   case MK::ControlMetro:    virtual_input_jump_func(UI_func_mixer); break;

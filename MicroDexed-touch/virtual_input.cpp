@@ -74,7 +74,7 @@ void virtual_input_shortcut(uint8_t button)
   {
   case 1: virtual_input_jump_root(); break;
   case 2: virtual_input_jump_func(UI_func_voice_select); break;
-  case 3: virtual_input_jump_func(UI_func_seq_pattern_editor); break;
+  case 3: virtual_input_jump_func(UI_func_mdtracker_pattern_editor); break; // as the main menu's PATT EDITOR
   case 4: virtual_input_jump_func(UI_func_song); break;
   default: break;
   }
