@@ -14,12 +14,15 @@
 #ifdef MASCHINE_JAM
 
 #include <Arduino.h>
+#include <Audio.h>
 #include <string.h>
 #include <stdio.h>
 #include "MIDI.h"
 #include "sequencer.h"
 #include "drums.h"
 #include "apc.h"
+#include "UI.h"
+#include "virtual_input.h"
 #include "maschine_jam.h"
 
 #if !defined APC
@@ -36,6 +39,11 @@ extern uint8_t APC_MODE;
 extern uint8_t apc_scroll_message;
 extern bool apc_welcome_message;
 extern int apc_scroll_counter;
+extern AudioAnalyzePeak master_peak_l;
+extern AudioAnalyzePeak master_peak_r;
+extern void handleStart(void);
+extern void handleStop(void);
+extern void update_seq_speed(void);
 
 // ---- the Jam's HID reports ----
 
@@ -44,15 +52,38 @@ enum
 {
   BUTTON_SONG,
   BUTTON_SCENE1,                  // .. + 7, above the pads
-  BUTTON_PAD1 = BUTTON_SCENE1 + 17, // .. + 63, row major from the top left
+  BUTTON_STEP = BUTTON_SCENE1 + 8,
+  BUTTON_UP = BUTTON_STEP + 4,
+  BUTTON_LEFT,
+  BUTTON_RIGHT,
+  BUTTON_DOWN,
+  BUTTON_PAD1 = BUTTON_DOWN + 2,  // .. + 63, row major from the top left
   BUTTON_GROUP_A = BUTTON_PAD1 + 64, // .. + 7, below the pads
+  BUTTON_BROWSE = BUTTON_GROUP_A + 12,
   BUTTON_SHIFT = BUTTON_GROUP_A + 23,
-  BUTTON_COUNT = BUTTON_GROUP_A + 35
+  BUTTON_PLAY,
+  BUTTON_REC,
+  BUTTON_PAGE_LEFT,
+  BUTTON_PAGE_RIGHT,
+  BUTTON_TEMPO,
+  BUTTON_MUTE = BUTTON_TEMPO + 3,
+  BUTTON_ENCODER_PUSH = BUTTON_MUTE + 3,
+  BUTTON_COUNT
 };
 
 // mono LEDs (output report 0x80), brightness 0..127
-static const unsigned LED_SHIFT = 27;
-static const unsigned MONO_LEDS = 53;
+enum
+{
+  LED_SONG, LED_STEP,
+  LED_UP = 5, LED_LEFT, LED_RIGHT, LED_DOWN,
+  LED_BROWSE = 16,
+  LED_SHIFT = 27, LED_PLAY, LED_REC, LED_PAGE_LEFT, LED_PAGE_RIGHT, LED_TEMPO,
+  LED_MUTE = 35,
+  LED_LEVEL_LEFT1 = 37,           // .. + 7, bottom to top
+  LED_LEVEL_RIGHT1 = LED_LEVEL_LEFT1 + 8,
+  MONO_LEDS = LED_LEVEL_RIGHT1 + 8
+};
+static const uint8_t LIGHT_DIM = 0x0C, LIGHT_ON = 0x7F;
 
 // palette (output reports 0x81, 0x82): hue * 4 + level (dim, medium, full, pale)
 enum { HUE_RED = 1, HUE_ORANGE = 2, HUE_YELLOW = 5, HUE_GREEN = 7, HUE_CYAN = 9,
@@ -99,6 +130,7 @@ static maschine_jam_send_t* jam_send; // nullptr: no Jam
 
 // input
 static uint8_t buttons[BUTTON_BYTES];
+static int encoder_position; // 4 bit counter, -1: unknown
 static int strip_position[STRIPS];
 static unsigned events;
 
@@ -116,6 +148,7 @@ static bool blink_on = true;
 
 static uint8_t fader[STRIPS]; // last CC value
 static bool touched[STRIPS];
+static uint8_t level_leds[2]; // the level meters, 0..8 LEDs lit
 
 static uint32_t next_update_ms, next_blink_ms, next_strips_ms;
 
@@ -165,6 +198,7 @@ FLASHMEM static void clear(void)
   memset(apc_mode, MODE_SOLID, sizeof apc_mode);
   memset(fader, 0, sizeof fader);
   memset(touched, 0, sizeof touched);
+  memset(level_leds, 0, sizeof level_leds);
 }
 
 static void send_report(uint8_t id, const uint8_t* data, unsigned length, bool* changed)
@@ -259,9 +293,84 @@ FLASHMEM static void apc_attached(void)
 
 // ---- input ----
 
+static bool held(unsigned button)
+{
+  return (buttons[button / 8] >> (button % 8)) & 1;
+}
+
+// Shift + APC right button 1..3: the pattern editor, song or mute matrix mode
+FLASHMEM static void apc_set_mode(uint8_t right_button)
+{
+  const bool shift = held(BUTTON_SHIFT);
+  if (!shift)
+    apc_input(midi::NoteOn, APC_SHIFT, 127);
+  apc_input(midi::NoteOn, APC_SCENE1 + right_button, 127);
+  apc_input(midi::NoteOff, APC_SCENE1 + right_button, 0);
+  if (!shift)
+    apc_input(midi::NoteOff, APC_SHIFT, 0);
+}
+
+// the Jam's own buttons (not on the APC); false if not one of them
+FLASHMEM static bool handle_jam_button(unsigned button)
+{
+  switch (button) {
+  case BUTTON_PLAY:
+    if (!seq.running)
+      handleStart();
+    else
+      handleStop();
+    break;
+  case BUTTON_REC:
+    seq.recording = !seq.recording;
+    seq.note_in = 0;
+    break;
+
+  // the pattern editor's pattern up / down (APC right buttons 1 and 2)
+  case BUTTON_PAGE_LEFT:
+  case BUTTON_PAGE_RIGHT:
+    if (APC_MODE == APC_PATTERN_EDITOR && !held(BUTTON_SHIFT)) {
+      const uint8_t note = APC_SCENE1 + (button == BUTTON_PAGE_LEFT ? 1 : 0);
+      apc_input(midi::NoteOn, note, 127);
+      apc_input(midi::NoteOff, note, 0);
+    }
+    break;
+
+  case BUTTON_STEP: apc_set_mode(0); break; // pattern editor
+  case BUTTON_SONG: apc_set_mode(1); break;
+  case BUTTON_MUTE: apc_set_mode(2); break; // mute matrix
+
+  // MDT's UI, like a My Kontrol keyboard's 4D encoder
+  case BUTTON_UP:    virtual_input_turn(ENC_L, 1); break;
+  case BUTTON_DOWN:  virtual_input_turn(ENC_L, -1); break;
+  case BUTTON_LEFT:  virtual_input_push(ENC_L); break; // back
+  case BUTTON_RIGHT: virtual_input_push(ENC_R); break;
+  case BUTTON_ENCODER_PUSH: virtual_input_push(ENC_R, held(BUTTON_SHIFT)); break; // Shift: long push
+  case BUTTON_BROWSE: virtual_input_shortcut(2); break; // voice select
+
+  case BUTTON_TEMPO: break; // held: the encoder sets the tempo
+  default:
+    return false;
+  }
+  return true;
+}
+
+// the main encoder: MDT's right encoder, or the tempo while Tempo is held
+FLASHMEM static void handle_encoder(int steps)
+{
+  events++;
+  if (held(BUTTON_TEMPO)) {
+    seq.bpm = constrain(seq.bpm + steps, 50, 240);
+    update_seq_speed();
+  } else
+    virtual_input_turn(ENC_R, steps);
+}
+
 static void handle_button(unsigned button, bool on)
 {
   events++;
+
+  if (on && handle_jam_button(button))
+    return;
 
   int note = -1;
   if (button >= BUTTON_PAD1 && button < BUTTON_PAD1 + PADS) {
@@ -271,10 +380,8 @@ static void handle_button(unsigned button, bool on)
     note = APC_SCENE1 + button - BUTTON_SCENE1;
   else if (button >= BUTTON_GROUP_A && button < BUTTON_GROUP_A + 8)
     note = APC_TRACK1 + button - BUTTON_GROUP_A;
-  else if (button == BUTTON_SHIFT) {
+  else if (button == BUTTON_SHIFT)
     note = APC_SHIFT;
-    set_mono(LED_SHIFT, on ? 0x7F : 0);
-  }
 
   if (note >= 0)
     apc_input(on ? midi::NoteOn : midi::NoteOff, note, on ? 127 : 0);
@@ -312,7 +419,15 @@ static void decode_buttons(const uint8_t* report, unsigned length)
       if ((changed & 1) && i * 8 + bit < BUTTON_COUNT)
         handle_button(i * 8 + bit, (report[2 + i] >> bit) & 1);
   }
-  // report[1]: the main encoder (4 bit counter), not used
+
+  const int position = report[1] & 0x0F;
+  if (encoder_position >= 0 && position != encoder_position) {
+    int steps = (position - encoder_position) & 0x0F;
+    if (steps >= 8)
+      steps -= 16;
+    handle_encoder(steps);
+  }
+  encoder_position = position;
 }
 
 // report 2: [0] ID, then per strip: time, finger 1, finger 2 (u16 LE)
@@ -348,6 +463,7 @@ FLASHMEM void maschine_jam_attach(maschine_jam_send_t* send)
   jam_send = send;
   memset(buttons, 0, sizeof buttons);
   memset(strip_position, 0, sizeof strip_position);
+  encoder_position = -1;
   if (send) {
     clear();
     apc_attached();
@@ -396,6 +512,47 @@ static void update_strips(void)
       leds = (value[i] * STRIP_LEDS + 63) / 127;
     set_strip_bar(i, leds, colour(HUE[kind], 1));
   }
+}
+
+// a level meter from a peak 0..1: 8 LEDs, -42 .. -0.5 dB, falling one LED per update
+static void update_level(unsigned meter, float peak)
+{
+  static const float THRESHOLD[8] = { 0.008f, 0.032f, 0.063f, 0.126f, 0.251f, 0.5f, 0.708f, 0.944f };
+  uint8_t leds = 0;
+  while (leds < 8 && peak >= THRESHOLD[leds])
+    leds++;
+  if (leds < level_leds[meter] && level_leds[meter] > 0)
+    leds = level_leds[meter] - 1;
+  level_leds[meter] = leds;
+
+  const unsigned first = meter == 0 ? LED_LEVEL_LEFT1 : LED_LEVEL_RIGHT1;
+  for (unsigned i = 0; i < 8; i++)
+    set_mono(first + i, i < leds ? LIGHT_ON : 0);
+}
+
+// the mono LEDs: transport, APC mode, the buttons held, the master level
+// (shares master_peak_l/r with the mixer page's meters)
+static void update_mono(void)
+{
+  set_mono(LED_PLAY, seq.running ? LIGHT_ON : LIGHT_DIM);
+  set_mono(LED_REC, seq.recording ? LIGHT_ON : LIGHT_DIM);
+  set_mono(LED_STEP, APC_MODE == APC_PATTERN_EDITOR ? LIGHT_ON : LIGHT_DIM);
+  set_mono(LED_SONG, APC_MODE == APC_SONG ? LIGHT_ON : LIGHT_DIM);
+  set_mono(LED_MUTE, APC_MODE == APC_MUTE_MATRIX ? LIGHT_ON : LIGHT_DIM);
+
+  const uint8_t page = APC_MODE == APC_PATTERN_EDITOR ? LIGHT_DIM : 0;
+  set_mono(LED_PAGE_LEFT, held(BUTTON_PAGE_LEFT) ? LIGHT_ON : page);
+  set_mono(LED_PAGE_RIGHT, held(BUTTON_PAGE_RIGHT) ? LIGHT_ON : page);
+
+  static const uint8_t HELD[][2] = {
+    { BUTTON_SHIFT, LED_SHIFT }, { BUTTON_TEMPO, LED_TEMPO }, { BUTTON_BROWSE, LED_BROWSE },
+    { BUTTON_UP, LED_UP }, { BUTTON_DOWN, LED_DOWN }, { BUTTON_LEFT, LED_LEFT }, { BUTTON_RIGHT, LED_RIGHT },
+  };
+  for (const auto& h : HELD)
+    set_mono(h[1], held(h[0]) ? LIGHT_ON : (h[0] == BUTTON_SHIFT ? 0 : LIGHT_DIM));
+
+  update_level(0, master_peak_l.read());
+  update_level(1, master_peak_r.read());
 }
 
 // from apc() (MDT): grid notes 0..63 with an APC colour and the Arduino MIDI
@@ -458,6 +615,7 @@ void maschine_jam_loop(void)
   if ((int32_t)(now - next_strips_ms) >= 0) {
     next_strips_ms = now + STRIPS_MS;
     update_strips();
+    update_mono();
   }
 
   if ((int32_t)(now - next_update_ms) >= 0) {
@@ -474,6 +632,9 @@ FLASHMEM void maschine_jam_command(const char* args, char* reply, size_t size)
 
   if (*args == '\0')
     snprintf(reply, size, "jam=%s events=%u", jam_send ? "connected" : "none", events);
+  else if (strcmp(args, "state") == 0) // test aid
+    snprintf(reply, size, "mode=%u pattern=%u bpm=%u running=%u recording=%u",
+             APC_MODE, seq.active_pattern, seq.bpm, seq.running, seq.recording);
   else if (jam_send == nullptr)
     snprintf(reply, size, "no Jam");
   else if (strcmp(args, "test") == 0) {
@@ -487,7 +648,7 @@ FLASHMEM void maschine_jam_command(const char* args, char* reply, size_t size)
     set_rgb(8 + pad, value);
     snprintf(reply, size, "ok");
   } else
-    snprintf(reply, size, "usage: jam [test|clear|pad <0..63> <colour>]");
+    snprintf(reply, size, "usage: jam [state|test|clear|pad <0..63> <colour>]");
 }
 
 #endif
