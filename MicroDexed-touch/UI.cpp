@@ -2316,12 +2316,12 @@ FLASHMEM void print_chain_matrix_in_song_page()
                 }
 
 #if defined APC
-                if (APC_MODE == APC_SONG)
+                if (APC_MODE == APC_SONG && y < 8) // the APC's grid LEDs (not notes to play), 8 rows
                 {
                   if (y == seq.cursor_scroll && x == seq.selected_track && seq.edit_state == false && seq.loop_edit_step == 0 && seq.tracktype_or_instrument_assign == 0)
-                    handleNoteOn(11, 64 - 8 + x - (y * 8), seq.song[x][y + seq.scrollpos] * 3 + 1, 1);
+                    apc(64 - 8 + x - (y * 8), seq.song[x][y + seq.scrollpos] * 3 + 1, 11);
                   else
-                    handleNoteOn(6, 64 - 8 + x - (y * 8), seq.song[x][y + seq.scrollpos] * 3 + 1, 1);
+                    apc(64 - 8 + x - (y * 8), seq.song[x][y + seq.scrollpos] * 3 + 1, 6);
               }
 #endif
             }
@@ -2334,12 +2334,12 @@ FLASHMEM void print_chain_matrix_in_song_page()
                   print_formatted_number(0, 2, x, seq.scrollpos, 1, false);
                 }
 #if defined APC
-                if (APC_MODE == APC_SONG)
+                if (APC_MODE == APC_SONG && y < 8) // the APC's grid LEDs (not notes to play), 8 rows
                 {
                   if (y == seq.cursor_scroll && x == seq.selected_track && seq.edit_state == false && seq.loop_edit_step == 0 && seq.tracktype_or_instrument_assign == 0)
-                    handleNoteOn(11, 64 - 8 + x - (y * 8), 5, 1);
+                    apc(64 - 8 + x - (y * 8), 5, 11);
                   else
-                    handleNoteOn(6, 64 - 8 + x - (y * 8), 0, 1);
+                    apc(64 - 8 + x - (y * 8), 0, 6);
               }
 #endif
           }
