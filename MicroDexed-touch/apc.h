@@ -118,5 +118,8 @@ void apc_trigger_print_in_lcd(void);
 void apc_print_volume_pads();
 void apc_NoteOn(byte inChannel, byte inData1, byte inData2);
 void apc_fader_control(uint8_t in1, uint8_t in2);
+void apc_song();
+void apc_song_step_changed(uint8_t track, uint8_t step);
+void apc_song_update();
 #endif
 #endif

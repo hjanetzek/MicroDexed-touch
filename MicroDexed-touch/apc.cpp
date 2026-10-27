@@ -817,31 +817,99 @@ FLASHMEM void apc_mute_matrix()
   }
 }
 
+// song mode: 8 song steps (rows, the first at the top) x 8 tracks, a page of
+// 8 steps with the playing step while the sequencer runs, else with the song
+// page's cursor. The playing step pulses; with a loop set, the steps outside
+// the loop are dimmed.
+static uint8_t apc_song_first;           // first song step shown
+static int8_t apc_song_shown_step = -1;  // the playing step shown, -1: none
+static uint8_t apc_song_shown_loop[2] = { 99, 99 };
+
+static bool apc_song_loop_set()
+{
+  return seq.loop_start != 99 && seq.loop_end != 99;
+}
+
+// the steps the sequencer loops over (sequencer.cpp); start > end: the
+// start step, then 0 .. end
+static bool apc_song_in_loop(uint8_t step)
+{
+  if (seq.loop_start <= seq.loop_end)
+    return step >= seq.loop_start && step <= seq.loop_end;
+  return step == seq.loop_start || step <= seq.loop_end;
+}
+
+static uint8_t apc_song_page()
+{
+  int step = seq.running ? seq.current_song_step : seq.scrollpos + seq.cursor_scroll;
+  step = constrain(step, 0, SONG_LENGTH - 1);
+  return step & ~7;
+}
+
+FLASHMEM static void apc_song_cell(uint8_t x, uint8_t y)
+{
+  const uint8_t step = apc_song_first + y;
+  const uint8_t chain = seq.song[x][step];
+  const bool cursor = step == seq.scrollpos + seq.cursor_scroll && x == seq.selected_track &&
+                      seq.edit_state == false && seq.loop_edit_step == 0 &&
+                      seq.tracktype_or_instrument_assign == 0;
+  const bool playing = seq.running && step == seq.current_song_step;
+  const bool outside = apc_song_loop_set() && !apc_song_in_loop(step);
+
+  uint8_t colour;
+  if (chain < 99)
+    colour = chain * 3 + 1;
+  else
+    colour = cursor ? 5 : playing ? 3 : (apc_song_loop_set() && !outside) ? 1 : 0;
+  // APC channel + 1: 11 blinking, 10 pulsing, 7 100 %, 2 25 %
+  apc(64 - 8 + x - y * 8, colour, cursor ? 11 : playing ? 10 : outside ? 2 : 7);
+}
+
+FLASHMEM static void apc_song_row(uint8_t step)
+{
+  if (step >= apc_song_first && step < apc_song_first + 8)
+    for (uint8_t x = 0; x < NUM_SEQ_TRACKS; x++)
+      apc_song_cell(x, step - apc_song_first);
+}
+
 FLASHMEM void apc_song()
 {
-  for (uint8_t x = 0; x < NUM_SEQ_TRACKS; x++)
-  {
-    for (uint8_t y = 0; y < 8; y++)  // visible song steps (the grid has 8 rows)
-    {
-      if (seq.song[x][y + seq.scrollpos] < 99)
-      {
-        if (y == seq.cursor_scroll && x == seq.selected_track &&
-            seq.edit_state == false && seq.loop_edit_step == 0 &&
-            seq.tracktype_or_instrument_assign == 0)
-          apc(64 - 8 + x - (y * 8), seq.song[x][y + seq.scrollpos] * 3 + 1, 11);
-        else
-          apc(64 - 8 + x - (y * 8), seq.song[x][y + seq.scrollpos] * 3 + 1, 6);
-      }
-      else
-      {
-        if (y == seq.cursor_scroll && x == seq.selected_track &&
-            seq.edit_state == false && seq.loop_edit_step == 0 &&
-            seq.tracktype_or_instrument_assign == 0)
-          apc(64 - 8 + x - (y * 8), 5, 11);
-        else
-          apc(64 - 8 + x - (y * 8), 0, 6);
-      }
-    }
+  apc_song_first = apc_song_page();
+  for (uint8_t y = 0; y < 8; y++)
+    for (uint8_t x = 0; x < NUM_SEQ_TRACKS; x++)
+      apc_song_cell(x, y);
+  apc_song_shown_step = seq.running ? seq.current_song_step : -1;
+  apc_song_shown_loop[0] = seq.loop_start;
+  apc_song_shown_loop[1] = seq.loop_end;
+}
+
+// a song step of a track changed (the song page)
+FLASHMEM void apc_song_step_changed(uint8_t track, uint8_t step)
+{
+  if (APC_MODE == APC_SONG && step >= apc_song_first && step < apc_song_first + 8 && track < NUM_SEQ_TRACKS)
+    apc_song_cell(track, step - apc_song_first);
+}
+
+// from the loop: follows the playing step, the page and the loop range
+FLASHMEM void apc_song_update()
+{
+  if (APC_MODE != APC_SONG || apc_scroll_message)
+    return;
+
+  if (apc_song_page() != apc_song_first ||
+      seq.loop_start != apc_song_shown_loop[0] || seq.loop_end != apc_song_shown_loop[1]) {
+    apc_song();
+    return;
+  }
+
+  const int8_t step = seq.running ? seq.current_song_step : -1;
+  if (step != apc_song_shown_step) {
+    const int8_t previous = apc_song_shown_step;
+    apc_song_shown_step = step;
+    if (previous >= 0)
+      apc_song_row(previous);
+    if (step >= 0)
+      apc_song_row(step);
   }
 }
 
