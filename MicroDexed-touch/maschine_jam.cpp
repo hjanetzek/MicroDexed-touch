@@ -633,8 +633,9 @@ FLASHMEM void maschine_jam_command(const char* args, char* reply, size_t size)
   if (*args == '\0')
     snprintf(reply, size, "jam=%s events=%u", jam_send ? "connected" : "none", events);
   else if (strcmp(args, "state") == 0) // test aid
-    snprintf(reply, size, "mode=%u pattern=%u bpm=%u running=%u recording=%u",
-             APC_MODE, seq.active_pattern, seq.bpm, seq.running, seq.recording);
+    snprintf(reply, size, "mode=%u pattern=%u bpm=%u running=%u recording=%u song_step=%d loop_start=%u loop_end=%u",
+             APC_MODE, seq.active_pattern, seq.bpm, seq.running, seq.recording,
+             seq.current_song_step, seq.loop_start, seq.loop_end);
   else if (jam_send == nullptr)
     snprintf(reply, size, "no Jam");
   else if (strcmp(args, "test") == 0) {

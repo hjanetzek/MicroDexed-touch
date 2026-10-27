@@ -63,7 +63,7 @@ bool maschine_jam_attached(void);
 void maschine_jam_led(uint8_t note, uint8_t colour, uint8_t channel);
 
 // test aid, e.g. for a control port: "" status, "state" (APC mode, pattern,
-// tempo, transport), "test" (palette on the pads), "clear", "pad <0..63> <colour>"
+// tempo, transport, song step, loop), "test" (palette on the pads), "clear", "pad <0..63> <colour>"
 void maschine_jam_command(const char* args, char* reply, size_t size);
 
 #endif
