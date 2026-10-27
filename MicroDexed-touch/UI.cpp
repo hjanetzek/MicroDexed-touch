@@ -29664,5 +29664,6 @@ FLASHMEM void UI_func_mam_info(uint8_t param)
 
 bool ui_screensaver_running(void)
 {
-  return LCDML.FUNC_getID() == LCDML.OTHER_getIDFromFunction(mFunc_screensaver);
+  const uint8_t id = LCDML.FUNC_getID(); // 0xff: the menu
+  return id != 0xff && id == LCDML.OTHER_getIDFromFunction(mFunc_screensaver);
 }
