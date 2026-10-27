@@ -292,6 +292,7 @@ bool apc_shift_key = false;
 extern uint8_t APC_TONAL_SCROLL_OFFSET;
 extern void apc_print_right_buttons();
 extern void apc_NoteOn(byte inChannel, byte inData1, byte inData2);
+extern void apc_NoteOff_song(uint8_t note);
 extern void apc_trigger_print_in_lcd(void);
 extern uint8_t APC_SAMPLE_SCROLL_OFFSET;
 extern uint8_t APC_MODE;
@@ -646,7 +647,10 @@ FLASHMEM void handle_generic(byte inChannel, byte inData1, byte inData2, const c
             apc_print_right_buttons();
         }
         else if (APC_MODE == APC_MUTE_MATRIX || APC_MODE == APC_SONG)
+        {
+            apc_NoteOff_song(inData1);
             apc_control = true; // the note-on was not played either
+        }
         }
 #endif
 

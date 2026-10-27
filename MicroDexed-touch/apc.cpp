@@ -890,6 +890,57 @@ FLASHMEM void apc_song_step_changed(uint8_t track, uint8_t step)
     apc_song_cell(track, step - apc_song_first);
 }
 
+// the loop range from the pads: hold a pad, press a pad in another row: the
+// loop from one row to the other; hold a pad alone (LONG_BUTTON_PRESS): loop
+// that step; Shift + pad: no loop
+extern void print_song_loop_arrows();
+extern void print_song_loop_text();
+static int8_t apc_song_held_step = -1; // the first pad's step, -1: none
+static uint32_t apc_song_held_since;
+static bool apc_song_range_set;          // a second pad set the range
+
+FLASHMEM static void apc_song_set_loop(uint8_t start, uint8_t end)
+{
+  seq.loop_start = start;
+  seq.loop_end = end;
+  if (LCDML.FUNC_getID() == LCDML.OTHER_getIDFromFunction(UI_func_song)) {
+    print_song_loop_arrows();
+    print_song_loop_text();
+    clear_song_playhead();
+  }
+}
+
+FLASHMEM static void apc_song_pad(uint8_t pad, bool on)
+{
+  const uint8_t step = apc_song_first + 7 - pad / 8; // row 0 at the top
+  if (step >= SONG_LENGTH)
+    return;
+
+  if (on) {
+    if (apc_shift_key)
+      apc_song_set_loop(99, 99);
+    else if (apc_song_held_step < 0) {
+      apc_song_held_step = step;
+      apc_song_held_since = millis();
+      apc_song_range_set = false;
+    } else if (step != apc_song_held_step) {
+      apc_song_set_loop(min((uint8_t)apc_song_held_step, step), max((uint8_t)apc_song_held_step, step));
+      apc_song_range_set = true;
+    }
+  } else if (step == apc_song_held_step) {
+    if (!apc_song_range_set && millis() - apc_song_held_since >= LONG_BUTTON_PRESS)
+      apc_song_set_loop(step, step);
+    apc_song_held_step = -1;
+  }
+}
+
+// a pad released in song mode (midi_devices.cpp)
+FLASHMEM void apc_NoteOff_song(uint8_t note)
+{
+  if (APC_MODE == APC_SONG && note < 64)
+    apc_song_pad(note, false);
+}
+
 // from the loop: follows the playing step, the page and the loop range
 FLASHMEM void apc_song_update()
 {
@@ -948,6 +999,9 @@ FLASHMEM void apc_NoteOn(byte inChannel, byte inData1, byte inData2)
     apc_clear_bottom_buttons();
     apc_mute_matrix();
   }
+
+  if (APC_MODE == APC_SONG && inData1 < 64)
+    apc_song_pad(inData1, true);
 
   if (APC_MODE == APC_MUTE_MATRIX)
   {

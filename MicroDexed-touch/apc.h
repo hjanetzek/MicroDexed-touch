@@ -121,5 +121,6 @@ void apc_fader_control(uint8_t in1, uint8_t in2);
 void apc_song();
 void apc_song_step_changed(uint8_t track, uint8_t step);
 void apc_song_update();
+void apc_NoteOff_song(uint8_t note);
 #endif
 #endif
