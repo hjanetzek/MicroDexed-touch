@@ -821,7 +821,7 @@ FLASHMEM void apc_song()
 {
   for (uint8_t x = 0; x < NUM_SEQ_TRACKS; x++)
   {
-    for (uint8_t y = 0; y < 16; y++)  // visible song steps
+    for (uint8_t y = 0; y < 8; y++)  // visible song steps (the grid has 8 rows)
     {
       if (seq.song[x][y + seq.scrollpos] < 99)
       {
