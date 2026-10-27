@@ -382,12 +382,34 @@ FLASHMEM void handle_pattern_end_in_song_mode()
         }
         else
         {
-          if (seq.loop_start == seq.loop_end && seq.current_song_step > seq.loop_start)
+          if (seq.loop_start == seq.loop_end && seq.current_song_step > seq.loop_start) // loop only a single step
           {
             seq.current_song_step = seq.loop_start;
             seq.chain_counter[d] = 0;
           }
-          // ... other loop cases remain unchanged ...
+
+          // if loop is on and changed during playback and new loop values are lower than current playing range, get back into the new loop range
+          else if (seq.loop_start > seq.loop_end && seq.current_song_step == seq.loop_start + 1) // start is higher than end - > loop around
+          {
+            seq.current_song_step = 0;
+            seq.chain_counter[d] = 0;
+          }
+          else if (seq.loop_start > seq.loop_end && seq.current_song_step == seq.loop_end + 1 && seq.loop_start != seq.loop_end + 1) // end is lower than start, jump to start at end
+          {
+            seq.current_song_step = seq.loop_start;
+            seq.chain_counter[d] = 0;
+          }
+          else if (seq.loop_start < seq.loop_end && seq.current_song_step >= seq.loop_end + 1) // normal case, loop from end to start
+          {
+            seq.current_song_step = seq.loop_start;
+            seq.chain_counter[d] = 0;
+          }
+
+          else if (seq.current_song_step >= get_song_length() && seq.current_song_step > seq.loop_start && seq.current_song_step > seq.loop_end)
+          {
+            seq.current_song_step = 0;
+            seq.chain_counter[d] = 0;
+          }
         }
 
         if (seq.chain_counter[d] == find_longest_chain() && songstep_increased == false)
