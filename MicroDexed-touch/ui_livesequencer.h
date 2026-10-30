@@ -39,6 +39,9 @@ public:
   void requestGridEditorRedraw() { gridEditor.requestRedraw(); }
   bool isGridEditorActive() const;
   void notifyLeftEncoderShort();
+  // pattern or song mode (the mode button); song: the grid editor shown too
+  // (grid song mode, once the page is visible)
+  void setSongMode(bool songMode, bool showGridEditor = false);
 
   TouchButton* patternEditorButton = nullptr;   // unified pattern editor button
 
@@ -172,6 +175,7 @@ private:
   void drawKeyboard(uint8_t flags);
 
   GridSongEditorUI gridEditor;
+  bool gridEditorRequested = false; // setSongMode(): enter it from the loop
 
 };
 
