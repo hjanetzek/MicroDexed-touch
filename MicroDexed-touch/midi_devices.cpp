@@ -456,32 +456,7 @@ static FLASHMEM void processSongArranger(byte inChannel, byte inData1, byte inDa
     // Only trigger on NoteOn
     if (event == midi::NoteOn && inData2 > 0) {
         uint8_t part_index = inData1 - seq.song_zone_start;
-        if (part_index < 10) {
-            if (seq.running) {
-                // Sequencer is running – queue the part change for the next pattern end
-                seq.song_arranger_requested_part = part_index;
-                seq.song_arranger_part_change_pending = true;
-            } else {
-                // Sequencer is stopped – start it and apply the part immediately
-                song_arranger_part_t& part = seq.song_arranger_parts[part_index];
-                if (part.active && part.start_step < SONG_LENGTH) {
-                    handleStart();  // start the sequencer
-                    seq.song_arranger_current_part = part_index;
-                    seq.song_arranger_playing = true;
-                    seq.song_arranger_next_part = 99;
-                    seq.song_arranger_requested_part = 99;
-                    seq.song_arranger_part_change_pending = false;
-                    seq.current_song_step = part.start_step;
-                    for (uint8_t d = 0; d < NUM_SEQ_TRACKS; d++) {
-                        seq.chain_counter[d] = 0;
-                        seq.current_chain[d] = seq.song[d][seq.current_song_step];
-                    }
-                    seq.step = 0;
-                    // Signal UI to redraw buttons
-                    seq.song_arranger_need_redraw_buttons = true;
-                }
-            }
-        }
+        song_arranger_request_part(part_index);
     }
 }
 

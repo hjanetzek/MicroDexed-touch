@@ -109,6 +109,36 @@ FLASHMEM uint8_t get_song_length()
 }
 
 
+// a song arranger part (0..9): while playing queued for the next pattern or
+// song step end (song_arranger_switch_mode), else started now
+FLASHMEM void song_arranger_request_part(uint8_t part_index)
+{
+  if (!seq.song_arranger_active || part_index >= 10)
+    return;
+  if (seq.running) {
+    seq.song_arranger_requested_part = part_index;
+    seq.song_arranger_part_change_pending = true;
+    return;
+  }
+  song_arranger_part_t& part = seq.song_arranger_parts[part_index];
+  if (part.active && part.start_step < SONG_LENGTH) {
+    handleStart();  // start the sequencer
+    seq.song_arranger_current_part = part_index;
+    seq.song_arranger_playing = true;
+    seq.song_arranger_next_part = 99;
+    seq.song_arranger_requested_part = 99;
+    seq.song_arranger_part_change_pending = false;
+    seq.current_song_step = part.start_step;
+    for (uint8_t d = 0; d < NUM_SEQ_TRACKS; d++) {
+      seq.chain_counter[d] = 0;
+      seq.current_chain[d] = seq.song[d][seq.current_song_step];
+    }
+    seq.step = 0;
+    // Signal UI to redraw buttons
+    seq.song_arranger_need_redraw_buttons = true;
+  }
+}
+
 // the loop range as played: start > end plays start, then 0..end
 FLASHMEM bool song_step_in_loop(uint8_t step)
 {
