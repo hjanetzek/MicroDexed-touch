@@ -435,5 +435,7 @@ uint8_t get_chain_length_from_current_track(uint8_t tr);
 bool song_step_in_loop(uint8_t step); // with a loop set
 bool seq_track_audible(uint8_t track); // not muted and not silenced by a solo
 void seq_toggle_solo(uint8_t track);
+// a track's instrument: MIDI channel and handleNoteOn() device; false: none
+bool seq_track_output(uint8_t track, uint8_t* channel, uint8_t* device);
 
 #endif

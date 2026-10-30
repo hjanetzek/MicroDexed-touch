@@ -1547,3 +1547,59 @@ FLASHMEM void print_single_pattern_pianoroll_in_pattern_editor(int xpos, int ypo
   display.setTextSize(2);
   display.setTextColor(COLOR_SYSTEXT, COLOR_BACKGROUND);
 }
+
+// where a track's notes go, as the sequencer plays them: the MIDI channel and
+// handleNoteOn()'s device (0: internal, 1: USB host, 2: DIN, 3: USB device,
+// 4: Braids); false: nothing (e.g. a disabled interface)
+FLASHMEM bool seq_track_output(uint8_t track, uint8_t* channel, uint8_t* device)
+{
+  if (track >= NUM_SEQ_TRACKS)
+    return false;
+  *device = 0;
+  const uint8_t i = seq.instrument[track];
+  if (seq.track_type[track] == 0)
+    *channel = drum_midi_channel;
+  else if (seq.track_type[track] == 4)
+    *channel = slices_midi_channel;
+  else if (i == 3 || i == 4)
+    *channel = microsynth[i - 3].midi_channel;
+  else if (i < 2 || i == 70 || i == 71)
+    *channel = configuration.dexed[map_to_dexed_instance(i)].midi_channel;
+  else if (i == 2)
+    *channel = configuration.epiano.midi_channel;
+#ifdef GRANULAR
+  else if (i == 72)
+    *channel = granular_params.midi_channel;
+#endif
+  else if (i == 5) {
+    *channel = braids_osc.midi_channel;
+    *device = 4;
+  }
+  else if (i == MDT_INST_TRIO)
+    *channel = trio_osc.midi_channel;
+  else if (i == MDT_INST_ANALOG)
+    *channel = analog_osc.midi_channel;
+  else if (i > 5 && i < 16)
+    *channel = msp[i - 6].midi_channel;
+#ifdef MIDI_DEVICE_USB_HOST
+  else if (i > 15 && i < 32) {
+    *channel = i - 15;
+    *device = 1;
+  }
+#endif
+#ifdef MIDI_DEVICE_DIN
+  else if (i > 31 && i < 48) {
+    *channel = i - 31;
+    *device = 2;
+  }
+#endif
+  else if (i > 47 && i < 64) {
+    *channel = i - 47;
+    *device = 3;
+  }
+  else if (i == 64)
+    *channel = 21;
+  else
+    return false;
+  return true;
+}
