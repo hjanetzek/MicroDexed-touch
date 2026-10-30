@@ -25,6 +25,8 @@ bool isTrackLayerEmpty(uint8_t track, uint8_t layer);
 void flushPendingEvents(); 
 void notifyLayerGridChanged();
 void notifyLayerButtonsChanged();
+// a controller changed the transport, the active track, layers or quantize: redraw
+void notifyControllerChanged();
 
   enum EventSource : uint8_t {
     EVENT_SONG = 0,
