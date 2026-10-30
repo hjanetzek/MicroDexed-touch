@@ -16,6 +16,10 @@
       velocities, 5..8 the kit's samples; instrument and chord patterns - a
       piano roll, 8 notes x 8 steps; scene buttons = the patterns of the
       selected track's chain; Shift + STEP: MDT's APC pattern editor (APC built)
+    - Pad (PAD MODE): the selected track's instrument played - drum tracks:
+      16 samples on the bottom right 4 x 4, other tracks (and Shift + PAD
+      MODE): a chromatic keyboard, 8 notes a row; REC while playing writes
+      the notes into the pattern shown
     - Mute (MUTE / SOLO held, or pinned with + SONG): a column per track,
       pads and group buttons mute / solo it
    The view follows the page opened on the screen. The D-pad and encoder
@@ -41,6 +45,8 @@
 #include "seq_ops.h"
 #include "drums.h"
 #include "jam_control.h"
+#include "maschine_jam.h"
+#include "MIDI.h"
 #if defined APC
 #include "apc.h"
 extern uint8_t APC_MODE;
@@ -52,13 +58,15 @@ extern void handleStart(void);
 extern void handleStop(void);
 extern void update_seq_speed(void);
 extern void handleNoteOn(byte inChannel, byte inNumber, byte inVelocity, byte device);
+extern void handleNoteOff(byte inChannel, byte inNumber, byte inVelocity, byte device);
+extern void handle_generic(byte inChannel, byte inData1, byte inData2, const char* midi_device, midi::MidiType event);
 extern void pattern_editor_play_current_step(uint8_t step);
 extern drum_config_t drum_config[NUM_DRUMSET_CONFIG];
 extern uint8_t activeSample;
 extern uint8_t drum_midi_channel;
 
-enum { VIEW_ARRANGE, VIEW_STEP, VIEW_MUTE, VIEW_SCENE };
-static const char* const VIEW_NAME[] = { "arrange", "step", "mute", "scene" };
+enum { VIEW_ARRANGE, VIEW_STEP, VIEW_MUTE, VIEW_SCENE, VIEW_PAD };
+static const char* const VIEW_NAME[] = { "arrange", "step", "mute", "scene", "pad" };
 static const unsigned NONE = JAM_BUTTONS;
 
 static uint8_t view;            // the view chosen (SONG, STEP, a page)
@@ -620,6 +628,8 @@ FLASHMEM static void step_clear(uint8_t pattern, uint8_t step)
   ui_seq_step_changed(step);
 }
 
+static void record_note(uint8_t note);
+
 FLASHMEM static void drum_pad(uint8_t x, uint8_t y)
 {
   const uint8_t pattern = seq.active_pattern;
@@ -628,8 +638,10 @@ FLASHMEM static void drum_pad(uint8_t x, uint8_t y)
     if (n >= NUM_DRUMSET_CONFIG)
       return;
     activeSample = n;
-    if (!jam_held(JAM_SELECT) && drum_config[n].midinote < 128)
+    if (!jam_held(JAM_SELECT) && drum_config[n].midinote < 128) {
       handleNoteOn(drum_midi_channel, drum_config[n].midinote, VELOCITY, 0);
+      record_note(drum_config[n].midinote);
+    }
     return;
   }
 
@@ -738,12 +750,116 @@ FLASHMEM static void step_strip(unsigned strip, int position)
   }
 }
 
+// ---- Pad view ----
+
+static bool force_keyboard;         // Shift + PAD MODE: the keyboard on a drum track too
+static uint8_t drum_first;          // drum pads: the sample on pad 1 (bottom left of the 4 x 4)
+static uint8_t key_low = 36;        // keyboard: the note on the bottom left pad (C1)
+static uint8_t pad_note[64];        // the note a pad held plays, 0xFF: none
+static bool jam_record;             // REC: notes from the pads into the pattern shown
+
+static bool keyboard_layout(void)
+{
+  return force_keyboard || seq.track_type[selected_track] != 0;
+}
+
+// a note on the selected track's instrument, through MDT's MIDI input (the
+// live sequencer gets it as from a keyboard); to external outputs directly
+FLASHMEM static void play_note(uint8_t note, bool on)
+{
+  uint8_t channel, device;
+  if (note > 127 || !seq_track_output(selected_track, &channel, &device))
+    return;
+  const uint8_t velocity = on ? (accent ? ACCENT_VELOCITY : VELOCITY) : 0;
+  if (device == 0 || device == 4)
+    handle_generic(channel, note, velocity, MIDI_BY_JAM, on ? midi::NoteOn : midi::NoteOff);
+  else if (on)
+    handleNoteOn(channel, note, velocity, device);
+  else
+    handleNoteOff(channel, note, 0, device);
+}
+
+// REC while playing: the note at the nearest step of the pattern shown, if a
+// track plays it (MDT's own live recording is off, seq_live_recording())
+FLASHMEM static void record_note(uint8_t note)
+{
+  const uint8_t pattern = seq.active_pattern;
+  const int8_t head = playhead(pattern);
+  if (!jam_record || head < 0 || note > 127)
+    return;
+  const uint8_t length = 16 - seq.pattern_len_dec;
+  const uint8_t s = seq.ticks > seq.ticks_max / 2 ? (head + 1) % length : head; // the step later half
+  uint8_t& vel = seq.vel[pattern][s];
+  if (seq.content_type[pattern] == 2) // chords: the root, the chord type stays
+    vel = vel >= 200 ? vel : 200;
+  else
+    vel = accent ? ACCENT_VELOCITY : VELOCITY;
+  seq.note_data[pattern][s] = note;
+  ui_seq_step_changed(s);
+}
+
+FLASHMEM static void pad_draw(void)
+{
+  const bool keyboard = keyboard_layout();
+  for (uint8_t y = 0; y < 8; y++)
+    for (uint8_t x = 0; x < 8; x++) {
+      const bool held = pad_note[y * 8 + x] != 0xFF;
+      uint8_t c = 0;
+      if (keyboard) { // chromatic, 8 notes a row; C white
+        const unsigned note = key_low + (7 - y) * 8 + x;
+        if (note <= 127)
+          c = held ? jam_colour(HUES[selected_track]) : note % 12 == 0 ? jam_colour(JAM_WHITE, 0) : jam_colour(HUES[selected_track], 0);
+      } else if (x >= 4 && y >= 4) { // 16 samples, pad 1 bottom left
+        const int n = drum_first + (7 - y) * 4 + (x - 4);
+        if (n < NUM_DRUMSET_CONFIG && drum_config[n].midinote <= 127)
+          c = sample_colour(n, held ? 2 : 0);
+      }
+      jam_pad(x, y, c);
+    }
+  for (uint8_t i = 0; i < 8; i++) {
+    jam_scene(i, 0);
+    jam_group(i, i == selected_track ? jam_colour(JAM_WHITE) : 0);
+  }
+}
+
+FLASHMEM static void pad_press(uint8_t x, uint8_t y)
+{
+  uint8_t note;
+  if (keyboard_layout())
+    note = key_low + (7 - y) * 8 + x;
+  else {
+    if (x < 4 || y < 4)
+      return;
+    const int n = drum_first + (7 - y) * 4 + (x - 4);
+    if (n >= NUM_DRUMSET_CONFIG)
+      return;
+    activeSample = n;
+    note = drum_config[n].midinote;
+  }
+  if (note > 127)
+    return;
+  pad_note[y * 8 + x] = note;
+  play_note(note, true);
+  record_note(note);
+}
+
+// a pad released: its note off, whatever the view is now
+FLASHMEM static bool pad_release(uint8_t pad)
+{
+  if (pad_note[pad] == 0xFF)
+    return false;
+  play_note(pad_note[pad], false);
+  pad_note[pad] = 0xFF;
+  return true;
+}
+
 // ---- LEDs ----
 
 FLASHMEM static void update_lights(uint8_t shown)
 {
   jam_light(JAM_LED_PLAY, seq.running ? JAM_ON : JAM_DIM);
-  jam_light(JAM_LED_REC, seq.recording ? JAM_ON : JAM_DIM);
+  jam_light(JAM_LED_REC, jam_record ? JAM_ON : JAM_DIM);
+  jam_light(JAM_LED_PAD_MODE, shown == VIEW_PAD ? JAM_ON : JAM_DIM);
   jam_light(JAM_LED_SONG, shown == VIEW_ARRANGE || shown == VIEW_SCENE ? JAM_ON : JAM_DIM);
   jam_light(JAM_LED_STEP, shown == VIEW_STEP ? JAM_ON : JAM_DIM);
   jam_light(JAM_LED_MUTE, shown == VIEW_MUTE && !solo_mode() ? JAM_ON : JAM_DIM);
@@ -755,8 +871,8 @@ FLASHMEM static void update_lights(uint8_t shown)
   const struct { unsigned button, led; bool usable; } BUTTONS[] = {
     { JAM_PAGE_LEFT, JAM_LED_PAGE_LEFT, step },
     { JAM_PAGE_RIGHT, JAM_LED_PAGE_RIGHT, step || jam_held(JAM_SHIFT) },
-    { JAM_UP, JAM_LED_UP, arrange || scene || native_step },
-    { JAM_DOWN, JAM_LED_DOWN, arrange || scene || native_step },
+    { JAM_UP, JAM_LED_UP, arrange || scene || native_step || shown == VIEW_PAD },
+    { JAM_DOWN, JAM_LED_DOWN, arrange || scene || native_step || shown == VIEW_PAD },
     { JAM_LEFT, JAM_LED_LEFT, scene || native_step },
     { JAM_RIGHT, JAM_LED_RIGHT, scene || native_step },
     { JAM_SELECT, JAM_LED_SELECT, arrange || scene || native_step },
@@ -783,6 +899,10 @@ FLASHMEM void jam_control_attached(void)
   arr_follow = true;
   arr_held = -1;
   scene_held = -1;
+  memset(pad_note, 0xFF, sizeof pad_note);
+  drum_first = 0; // the first sample played by a note (the pitched ones are not)
+  while (drum_first < NUM_DRUMSET_CONFIG - 1 && drum_config[drum_first].midinote > 127)
+    drum_first++;
   dup_source = -1;
 }
 
@@ -808,6 +928,7 @@ void jam_control_loop(void)
   case VIEW_SCENE: scene_draw(); break;
   case VIEW_MUTE: mute_draw(); break;
   case VIEW_STEP: if (!apc) step_draw(); break;
+  case VIEW_PAD: pad_draw(); break;
   default: break;
   }
   if (!apc && shown != VIEW_STEP)
@@ -825,7 +946,10 @@ FLASHMEM bool jam_control_button(unsigned button, bool on)
 
   if (button >= JAM_PAD1 && button < JAM_PAD1 + 64) {
     const uint8_t x = (button - JAM_PAD1) % 8, y = (button - JAM_PAD1) / 8;
+    if (!on && pad_release(button - JAM_PAD1))
+      return true;
     switch (shown) {
+    case VIEW_PAD: if (on) pad_press(x, y); return true;
     case VIEW_ARRANGE: arrange_pad(x, y, on); return true;
     case VIEW_SCENE: if (on) scene_pad(x, y); return true;
     case VIEW_MUTE: if (on) mute_toggle(x); return true;
@@ -862,7 +986,7 @@ FLASHMEM bool jam_control_button(unsigned button, bool on)
         seq_undo_save_pattern(seq.active_pattern);
         if (mdtracker_generate_next())
           ui_seq_data_changed(SEQ_CHANGED_PATTERN);
-      } else if (shown == VIEW_STEP)
+      } else if (shown == VIEW_STEP || shown == VIEW_PAD)
         select_track(n);
       else
         selected_track = n;
@@ -954,8 +1078,14 @@ FLASHMEM bool jam_control_button(unsigned button, bool on)
       handleStop();
     break;
   case JAM_REC:
-    seq.recording = !seq.recording;
-    seq.note_in = 0;
+    jam_record = !jam_record;
+    if (jam_record)
+      seq_undo_save_pattern(seq.active_pattern);
+    break;
+  case JAM_PAD_MODE:
+    if (shift) // Shift + PAD MODE: the keyboard (on drum tracks too), or back
+      force_keyboard = !force_keyboard;
+    set_view(VIEW_PAD);
     break;
   case JAM_TEMPO:
     if (shift)
@@ -979,7 +1109,13 @@ FLASHMEM bool jam_control_button(unsigned button, bool on)
       arrange_scroll(button == JAM_UP ? -8 : 8);
     else if (shown == VIEW_SCENE)
       chain_first = constrain((int)chain_first + (button == JAM_UP ? -8 : 8), 0, NUM_CHAINS - 8);
-    else if (shown == VIEW_STEP && !apc) {
+    else if (shown == VIEW_PAD) {
+      const int direction = button == JAM_UP ? 1 : -1;
+      if (keyboard_layout()) // an octave, Shift: a note
+        key_low = constrain((int)key_low + direction * (shift ? 1 : 12), 0, 120);
+      else // 16 samples, Shift: 4
+        drum_first = constrain((int)drum_first + direction * (shift ? 4 : 16), 0, NUM_DRUMSET_CONFIG - 1);
+    } else if (shown == VIEW_STEP && !apc) {
       if (drum_pattern(seq.active_pattern)) // the samples by a row
         sample_first = constrain((int)sample_first + (button == JAM_UP ? -8 : 8), 0, (NUM_DRUMSET_CONFIG - 1) / 8 * 8);
       else // the notes by 8, Shift: by 1
@@ -1026,6 +1162,9 @@ FLASHMEM void jam_control_state(char* reply, size_t size)
   for (uint8_t i = 0; i < NUM_SEQ_TRACKS; i++)
     mutes[i] = seq.track_mute[i] ? '1' : '0';
   mutes[NUM_SEQ_TRACKS] = '\0';
+  unsigned notes = 0; // in the pattern shown
+  for (uint8_t i = 0; i < 16; i++)
+    notes += seq.note_data[seq.active_pattern][i] != 0;
 #if defined APC
   const int mode = APC_MODE;
 #else
@@ -1035,13 +1174,13 @@ FLASHMEM void jam_control_state(char* reply, size_t size)
            "view=%s pinned=%s mode=%d pattern=%u bpm=%u running=%u recording=%u play_mode=%u "
            "song_step=%d loop_start=%u loop_end=%u first=%u follow=%u track=%u mutes=%s solo=%u "
            "focus=%u scenes=%u chains=%u requested=%u apc=%u sample=%u samples=%u roll_low=%u roll_first=%u "
-           "pattern_follow=%u accent=%u",
+           "pattern_follow=%u accent=%u keyboard=%u key_low=%u drum_first=%u notes=%u",
            VIEW_NAME[shown_view()], pinned == JAM_MUTE ? "mute" : pinned == JAM_SOLO ? "solo" : "none",
-           mode, seq.active_pattern, seq.bpm, seq.running, seq.recording, seq.play_mode,
+           mode, seq.active_pattern, seq.bpm, seq.running, jam_record, seq.play_mode,
            seq.current_song_step, seq.loop_start, seq.loop_end, arr_first, arr_follow,
            selected_track, mutes, seq.solo_track,
            scene_focus, scene_first, chain_first, seq.requested_song_step, step_apc, activeSample,
-           sample_first, roll_low, roll_first, pattern_follow, accent);
+           sample_first, roll_low, roll_first, pattern_follow, accent, keyboard_layout(), key_low, drum_first, notes);
 }
 
 #endif

@@ -37,6 +37,7 @@
 #ifdef MASCHINE_JAM
 
 #define MIDI_BY_APC "APC" // the Jam's controls as APC messages (handle_generic())
+#define MIDI_BY_JAM "JAM" // notes played on the Jam's pads (handle_generic())
 
 // ---- for the platform's USB host driver (loop context) ----
 
