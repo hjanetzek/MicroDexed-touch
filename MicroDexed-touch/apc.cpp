@@ -64,6 +64,7 @@ extern bool apc_shift_key;
 extern int temp_int;
 uint8_t apc_out_channel;
 extern void print_chain_matrix_in_song_page();
+extern void print_mute_matrix_track(uint8_t track);
 static sint16_t trigger_print_sample_or_step;
 static uint8_t  last_activeSample_selected_by_sample_pad;
 static uint8_t  apc_trigger_print_source_selection_volume;
@@ -765,7 +766,7 @@ FLASHMEM void apc_mute_matrix()
     {
       for (uint8_t x = 0; x < 4; x++)
       {
-        if (seq.track_mute[track_count])
+        if (!seq_track_audible(track_count))
           apc(64 - 16 + x * 2 - 8 * y * 3, 1, 6);
         else
           apc(64 - 16 + x * 2 - 8 * y * 3, 78, 6);
@@ -775,7 +776,7 @@ FLASHMEM void apc_mute_matrix()
           if (seq.note_data[seq.current_pattern[track_count]][seq.step] > 12 &&
               seq.note_data[seq.current_pattern[track_count]][seq.step] != 99)
           {
-            if (seq.track_mute[track_count])
+            if (!seq_track_audible(track_count))
               apc(64 - 8 + x * 2 - 8 * y * 3, 2, 6);
             else
               apc(64 - 8 + x * 2 - 8 * y * 3, 40, 6);
@@ -794,7 +795,7 @@ FLASHMEM void apc_mute_matrix()
                 drum_config[n].midinote)
             {
               found = true;
-              if (seq.track_mute[track_count])
+              if (!seq_track_audible(track_count))
                 apc(64 - 8 + x * 2 - 8 * y * 3, 2, 6);
               else
                 apc(64 - 8 + x * 2 - 8 * y * 3, 124, 6);
@@ -806,7 +807,7 @@ FLASHMEM void apc_mute_matrix()
         }
         else if (seq.vel[seq.current_pattern[track_count]][seq.step] > 209)
         {
-          if (seq.track_mute[track_count])
+          if (!seq_track_audible(track_count))
             apc(64 - 8 + x * 2 - 8 * y * 3, 2, 6);
           else
             apc(64 - 8 + x * 2 - 8 * y * 3, 36, 6);
@@ -1008,8 +1009,6 @@ FLASHMEM void apc_NoteOn(byte inChannel, byte inData1, byte inData2)
     if (inData1 > 23 && inData1 < 64 - 8)
     {
       uint8_t pad_count = 0;
-      char buf[4];
-      uint8_t spacerx = 90;
       for (uint8_t y = 0; y < 2; y++)
       {
         for (uint8_t x = 0; x < 4; x++)
@@ -1019,10 +1018,7 @@ FLASHMEM void apc_NoteOn(byte inChannel, byte inData1, byte inData2)
             seq.track_mute[pad_count] = !seq.track_mute[pad_count];
             if (LCDML.FUNC_getID() ==
                 LCDML.OTHER_getIDFromFunction(UI_func_seq_mute_matrix))
-              TouchButton::drawButton(x * spacerx, 95 + y * 55, "TRACK:",
-                itoa(pad_count + 1, buf, 10),
-                seq.track_mute[pad_count] ? TouchButton::BUTTON_NORMAL
-                                          : TouchButton::BUTTON_ACTIVE);
+              print_mute_matrix_track(pad_count);
           }
           pad_count++;
         }

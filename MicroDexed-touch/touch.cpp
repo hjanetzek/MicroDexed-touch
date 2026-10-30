@@ -1483,51 +1483,34 @@ FLASHMEM void handle_touchscreen_noisemaker() {
 }
 #endif
 
+extern bool mute_matrix_solo;
+extern void print_mute_matrix_track(uint8_t track);
+extern void print_mute_matrix_modes();
+
 FLASHMEM void handle_touchscreen_mute_matrix()
 {
-  uint8_t button_count = 0;
-  char buf[4];
-  uint8_t spacerx = 90;
-  for (uint8_t y = 0; y < 3; y++)
+  const uint8_t spacerx = 90;
+  for (uint8_t track = 0; track < NUM_SEQ_TRACKS; track++)
   {
-    for (uint8_t x = 0; x < 4; x++)
+    if (TouchButton::isPressed(track % 4 * spacerx, 95 + track / 4 * 55))
     {
-      if (y < 2)
-      {
-        if (TouchButton::isPressed(x * spacerx, 95 + y * 55))
-        {
-          seq.track_mute[button_count] = !seq.track_mute[button_count];
-          //const uint8_t color = seq.track_mute[button_count] ? 0 : 1; // grey or active color
-          //draw_button_on_grid(2 + x * 14, 12 + y * 8, "TRACK:", itoa(button_count + 1, buf, 10), color);
-          TouchButton::drawButton(x * spacerx, 95 + y * 55, "TRACK:", itoa(button_count + 1, buf, 10), seq.track_mute[button_count] ? TouchButton::BUTTON_NORMAL : TouchButton::BUTTON_ACTIVE);
-        }
-        button_count++;
-      }
+      if (mute_matrix_solo)
+        seq_toggle_solo(track);
       else
-      {
-        if (TouchButton::isPressed(x * spacerx, 35))
-        {
-          if (x == 1)
-            seq.mute_mode = 0;
-          else if (x == 2)
-            seq.mute_mode = 1;
-          else if (x == 3)
-            seq.mute_mode = 2;
-
-          if (seq.mute_mode == 0)
-            TouchButton::drawButton(1 * spacerx, 35, "REAL", "TIME", TouchButton::BUTTON_ACTIVE);
-          else
-            TouchButton::drawButton(1 * spacerx, 35, "REAL", "TIME", TouchButton::BUTTON_NORMAL);
-          if (seq.mute_mode == 1)
-            TouchButton::drawButton(2 * spacerx, 35, "NEXT", "PATTRN", TouchButton::BUTTON_ACTIVE);
-          else
-            TouchButton::drawButton(2 * spacerx, 35, "NEXT", "PATTRN", TouchButton::BUTTON_NORMAL);
-          if (seq.mute_mode == 2)
-            TouchButton::drawButton(3 * spacerx, 35, "SONG", "STEP", TouchButton::BUTTON_ACTIVE);
-          else
-            TouchButton::drawButton(3 * spacerx, 35, "SONG", "STEP", TouchButton::BUTTON_NORMAL);
-        }
-      }
+        seq.track_mute[track] = !seq.track_mute[track];
+      for (uint8_t t = 0; t < NUM_SEQ_TRACKS; t++) // a solo changes all
+        print_mute_matrix_track(t);
+    }
+  }
+  for (uint8_t x = 0; x < 4; x++)
+  {
+    if (TouchButton::isPressed(x * spacerx, 35))
+    {
+      if (x == 0)
+        mute_matrix_solo = !mute_matrix_solo;
+      else
+        seq.mute_mode = x - 1;
+      print_mute_matrix_modes();
     }
   }
 #if defined APC
