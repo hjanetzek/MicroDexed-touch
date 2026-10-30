@@ -20,6 +20,12 @@
       16 samples on the bottom right 4 x 4, other tracks (and Shift + PAD
       MODE): a chromatic keyboard, 8 notes a row; REC while playing writes
       the notes into the pattern shown
+    - Live (STEP while the live sequencer has the input, its page): its
+      layers - tracks 1..8 rows 1..4, 9..12 rows 5..8 left, song layers
+      right; a pad mutes, CLEAR deletes, DUPLICATE merges; groups: the active
+      track; REC, Shift + REC count-in, GRID + scene: quantize
+    - Live song (SONG there): the grid song - scene buttons steps, pads the
+      layers playing at the focused step
     - Mute (MUTE / SOLO held, or pinned with + SONG): a column per track,
       pads and group buttons mute / solo it
    The view follows the page opened on the screen. The D-pad and encoder
@@ -44,6 +50,7 @@
 #include "virtual_input.h"
 #include "seq_ops.h"
 #include "drums.h"
+#include "livesequencer.h"
 #include "jam_control.h"
 #include "maschine_jam.h"
 #include "MIDI.h"
@@ -64,9 +71,10 @@ extern void pattern_editor_play_current_step(uint8_t step);
 extern drum_config_t drum_config[NUM_DRUMSET_CONFIG];
 extern uint8_t activeSample;
 extern uint8_t drum_midi_channel;
+extern LiveSequencer liveSeq;
 
-enum { VIEW_ARRANGE, VIEW_STEP, VIEW_MUTE, VIEW_SCENE, VIEW_PAD };
-static const char* const VIEW_NAME[] = { "arrange", "step", "mute", "scene", "pad" };
+enum { VIEW_ARRANGE, VIEW_STEP, VIEW_MUTE, VIEW_SCENE, VIEW_PAD, VIEW_LIVE, VIEW_LIVE_SONG };
+static const char* const VIEW_NAME[] = { "arrange", "step", "mute", "scene", "pad", "live", "livesong" };
 static const unsigned NONE = JAM_BUTTONS;
 
 static uint8_t view;            // the view chosen (SONG, STEP, a page)
@@ -116,6 +124,8 @@ FLASHMEM static void follow_page(void)
     set_view(VIEW_STEP);
   else if (page_open(UI_func_seq_mute_matrix))
     set_view(VIEW_MUTE);
+  else if (page_open(UI_func_livesequencer))
+    set_view(VIEW_LIVE);
 }
 
 // ---- transport ----
@@ -750,6 +760,243 @@ FLASHMEM static void step_strip(unsigned strip, int position)
   }
 }
 
+// ---- Live views (the live sequencer) ----
+
+static uint8_t grid_first;          // grid song: the first step on the scene buttons
+static uint8_t grid_focus;          // grid song: the step the pads edit
+static int8_t grid_held = -1;       // grid song: the scene button held for the range, -1: none
+// GRID + scene 1..8: the active track's quantize
+static const uint8_t QUANTIZE[8] = { 4, 8, 12, 16, 24, 32, 64, 1 }; // 1/4, 1/8, 1/8T, 1/16, 1/16T, 1/32, 1/64, off
+
+static LiveSequencer::LiveSeqData& live(void)
+{
+  return *liveSeq.getData();
+}
+
+// the live sequencer has MIDI input (its page, or a page opened from it)
+static bool live_context(void)
+{
+  return live().processMidiIn;
+}
+
+static bool live_view(uint8_t v)
+{
+  return v == VIEW_LIVE || v == VIEW_LIVE_SONG;
+}
+
+// a pad's track and layer: tracks 1..8 on rows 1..4, 9..12 on rows 5..8
+// left; false: the song layers (rows 5..8 right, a column each)
+static bool live_pad(uint8_t x, uint8_t y, uint8_t* track, uint8_t* layer)
+{
+  if (y < 4) {
+    *track = x;
+    *layer = y;
+  } else if (x < 4) {
+    *track = 8 + x;
+    *layer = y - 4;
+  } else
+    return false;
+  return true;
+}
+
+FLASHMEM static void live_changed(void)
+{
+  liveSeq.notifyControllerChanged();
+}
+
+// group buttons: the active track (white; 9..12: A..D blinking)
+FLASHMEM static void live_draw_groups(void)
+{
+  const uint8_t active = live().activeTrack;
+  for (uint8_t i = 0; i < 8; i++) {
+    if (i == active)
+      jam_group(i, jam_colour(JAM_WHITE));
+    else if (active >= 8 && i == active - 8)
+      jam_group(i, jam_colour(JAM_WHITE), JAM_BLINK);
+    else
+      jam_group(i, jam_colour(HUES[i], 0));
+  }
+}
+
+FLASHMEM static void live_select_track(uint8_t n)
+{
+  const uint8_t track = jam_held(JAM_SHIFT) && n < 4 ? 8 + n : n; // Shift + A..D: 9..12
+  if (track < LiveSequencer::LIVESEQUENCER_NUM_TRACKS) {
+    liveSeq.setActiveTrack(track);
+    live_changed();
+  }
+}
+
+// layers: off empty, dim muted, bright playing; red: the layer recorded next
+FLASHMEM static void live_draw(void)
+{
+  LiveSequencer::LiveSeqData& d = live();
+  for (uint8_t y = 0; y < 8; y++)
+    for (uint8_t x = 0; x < 8; x++) {
+      uint8_t track, layer, c = 0, mode = JAM_SOLID;
+      if (live_pad(x, y, &track, &layer)) {
+        if (layer < d.trackSettings[track].layerCount)
+          c = jam_colour(HUES[track % 8], d.tracks[track].layerMutes & (1 << layer) ? 0 : 2);
+        else if (d.isRecording && track == d.activeTrack && layer == d.trackSettings[track].layerCount) {
+          c = jam_colour(JAM_RED);
+          mode = d.isRunning ? JAM_PULSE : JAM_BLINK;
+        }
+      } else if (x - 4 < d.songLayerCount)
+        c = jam_colour(JAM_WHITE, y == 4 ? 2 : 0);
+      jam_pad(x, y, c, mode);
+    }
+
+  const uint8_t denom = d.trackSettings[d.activeTrack].quantizeDenom;
+  for (uint8_t i = 0; i < 8; i++) // GRID held: the quantize
+    jam_scene(i, jam_held(JAM_GRID) ? jam_colour(JAM_YELLOW, QUANTIZE[i] == denom ? 2 : 0) : 0);
+  live_draw_groups();
+}
+
+// a pad: mute / unmute the layer (recorded to the song while song-recording);
+// CLEAR: delete, Shift + CLEAR: its CC and pitch bend cleared, DUPLICATE:
+// merged into the layer above; song layers: CLEAR, Shift + CLEAR, DUPLICATE
+FLASHMEM static void live_layer_pad(uint8_t x, uint8_t y)
+{
+  LiveSequencer::LiveSeqData& d = live();
+  const bool clear = jam_held(JAM_CLEAR), merge = jam_held(JAM_DUPLICATE), shift = jam_held(JAM_SHIFT);
+  uint8_t track, layer;
+  if (!live_pad(x, y, &track, &layer)) {
+    const uint8_t song_layer = x - 4;
+    if (song_layer >= d.songLayerCount || d.useGridSongMode || !(clear || merge))
+      return;
+    if (clear && shift) {
+      liveSeq.songLayerAction(song_layer, LiveSequencer::LAYER_CLEAR_CC);
+      liveSeq.songLayerAction(song_layer, LiveSequencer::LAYER_CLEAR_PB);
+    } else
+      liveSeq.songLayerAction(song_layer, clear ? LiveSequencer::LAYER_DELETE : LiveSequencer::LAYER_MERGE);
+    live_changed();
+    return;
+  }
+  if (layer >= d.trackSettings[track].layerCount)
+    return;
+  bool cleared;
+  if (clear && shift) {
+    liveSeq.trackLayerAction(track, layer, LiveSequencer::LAYER_CLEAR_CC, cleared);
+    liveSeq.trackLayerAction(track, layer, LiveSequencer::LAYER_CLEAR_PB, cleared);
+  } else if (clear || merge)
+    liveSeq.trackLayerAction(track, layer, clear ? LiveSequencer::LAYER_DELETE : LiveSequencer::LAYER_MERGE, cleared);
+  else {
+    const bool muted = d.tracks[track].layerMutes & (1 << layer);
+    liveSeq.setLayerMuted(track, layer, !muted, d.isSongMode && d.isRecording && d.isRunning);
+  }
+  live_changed();
+}
+
+// GRID + scene: the active track's quantize
+FLASHMEM static void live_quantize(uint8_t n)
+{
+  LiveSequencer::LiveSeqData& d = live();
+  d.trackSettings[d.activeTrack].quantizeDenom = QUANTIZE[n];
+  d.trackSettings[d.activeTrack].quantizeGrid = LiveSequencer::mapQuantizeDenom(QUANTIZE[n]);
+  live_changed();
+}
+
+static bool grid_step_used(uint8_t step)
+{
+  for (uint8_t t = 0; t < LiveSequencer::LIVESEQUENCER_NUM_TRACKS; t++)
+    for (uint8_t l = 0; l < LiveSequencer::LIVESEQUENCER_NUM_LAYERS; l++)
+      if (live().gridStep(step, t, l))
+        return true;
+  return false;
+}
+
+FLASHMEM static void grid_changed(void)
+{
+  live().redraw_grid_buttons = true;
+  live().redraw_grid_header = true;
+  live_changed();
+}
+
+// grid song: scene buttons = steps (white: focused, pulsing: playing, dim
+// green: the playback range), pads = the layers playing at the focused step
+FLASHMEM static void live_song_draw(void)
+{
+  LiveSequencer::LiveSeqData& d = live();
+  const uint8_t length = LiveSequencer::LiveSeqData::GRIDSONGLEN;
+  if (d.gridSongSteps == nullptr)
+    return;
+  const bool playing_grid = d.isRunning && d.useGridSongMode;
+  if (arr_follow && playing_grid)
+    grid_first = min(d.currentGridStep / 8 * 8, length - 8);
+
+  for (uint8_t i = 0; i < 8; i++) {
+    const uint8_t step = grid_first + i;
+    const bool playing = playing_grid && step == d.currentGridStep;
+    uint8_t c;
+    if (step == grid_focus)
+      c = jam_colour(JAM_WHITE);
+    else if (playing)
+      c = jam_colour(JAM_GREEN);
+    else if (step >= d.gridPlaybackStartStep && step <= d.gridPlaybackEndStep)
+      c = jam_colour(JAM_GREEN, 0);
+    else
+      c = grid_step_used(step) ? jam_colour(JAM_WHITE, 0) : 0;
+    jam_scene(i, c, playing ? JAM_PULSE : JAM_SOLID);
+  }
+
+  for (uint8_t y = 0; y < 8; y++)
+    for (uint8_t x = 0; x < 8; x++) {
+      uint8_t track, layer, c = 0;
+      if (live_pad(x, y, &track, &layer)) {
+        const bool on = d.gridStep(grid_focus, track, layer);
+        if (layer < d.trackSettings[track].layerCount)
+          c = jam_colour(HUES[track % 8], on ? 2 : 0);
+        else if (on)
+          c = jam_colour(JAM_WHITE, 0); // on, but the layer is empty
+      }
+      jam_pad(x, y, c);
+    }
+  live_draw_groups();
+}
+
+FLASHMEM static void live_song_pad(uint8_t x, uint8_t y)
+{
+  uint8_t track, layer;
+  if (live().gridSongSteps == nullptr || !live_pad(x, y, &track, &layer))
+    return;
+  uint8_t& cell = live().gridStep(grid_focus, track, layer);
+  cell = !cell;
+  grid_changed();
+}
+
+// a scene button: focus the step; held + another: the playback range;
+// CLEAR: the step empty, DUPLICATE + scene, then targets: copied
+FLASHMEM static void live_song_scene(uint8_t n, bool on)
+{
+  LiveSequencer::LiveSeqData& d = live();
+  const uint8_t step = grid_first + n;
+  if (!on) {
+    if (step == grid_held)
+      grid_held = -1;
+    return;
+  }
+  if (d.gridSongSteps == nullptr || step >= LiveSequencer::LiveSeqData::GRIDSONGLEN)
+    return;
+  if (jam_held(JAM_CLEAR) || (jam_held(JAM_DUPLICATE) && dup_source >= 0 && step != dup_source)) {
+    const bool copy = !jam_held(JAM_CLEAR);
+    for (uint8_t t = 0; t < LiveSequencer::LIVESEQUENCER_NUM_TRACKS; t++)
+      for (uint8_t l = 0; l < LiveSequencer::LIVESEQUENCER_NUM_LAYERS; l++)
+        d.gridStep(step, t, l) = copy ? d.gridStep(dup_source, t, l) : 0;
+    grid_changed();
+  } else if (jam_held(JAM_DUPLICATE))
+    dup_source = step;
+  else if (grid_held >= 0 && step != grid_held) {
+    d.gridPlaybackStartStep = min((uint8_t)grid_held, step);
+    d.gridPlaybackEndStep = max((uint8_t)grid_held, step);
+    grid_changed();
+  } else {
+    grid_held = step;
+    grid_focus = step;
+    d.selectedGridStep = step;
+    grid_changed();
+  }
+}
+
 // ---- Pad view ----
 
 static bool force_keyboard;         // Shift + PAD MODE: the keyboard on a drum track too
@@ -760,6 +1007,8 @@ static bool jam_record;             // REC: notes from the pads into the pattern
 
 static bool keyboard_layout(void)
 {
+  if (live_context())
+    return force_keyboard || live().trackSettings[live().activeTrack].instrument != LiveSequencer::INSTR_DRUM;
   return force_keyboard || seq.track_type[selected_track] != 0;
 }
 
@@ -767,8 +1016,8 @@ static bool keyboard_layout(void)
 // live sequencer gets it as from a keyboard); to external outputs directly
 FLASHMEM static void play_note(uint8_t note, bool on)
 {
-  uint8_t channel, device;
-  if (note > 127 || !seq_track_output(selected_track, &channel, &device))
+  uint8_t channel = 1, device = 0; // the live sequencer: its active track, any channel
+  if (note > 127 || (!live_context() && !seq_track_output(selected_track, &channel, &device)))
     return;
   const uint8_t velocity = on ? (accent ? ACCENT_VELOCITY : VELOCITY) : 0;
   if (device == 0 || device == 4)
@@ -785,7 +1034,7 @@ FLASHMEM static void record_note(uint8_t note)
 {
   const uint8_t pattern = seq.active_pattern;
   const int8_t head = playhead(pattern);
-  if (!jam_record || head < 0 || note > 127)
+  if (!jam_record || head < 0 || note > 127 || live_context()) // the live sequencer records itself
     return;
   const uint8_t length = 16 - seq.pattern_len_dec;
   const uint8_t s = seq.ticks > seq.ticks_max / 2 ? (head + 1) % length : head; // the step later half
@@ -820,6 +1069,8 @@ FLASHMEM static void pad_draw(void)
     jam_scene(i, 0);
     jam_group(i, i == selected_track ? jam_colour(JAM_WHITE) : 0);
   }
+  if (live_context())
+    live_draw_groups();
 }
 
 FLASHMEM static void pad_press(uint8_t x, uint8_t y)
@@ -858,10 +1109,11 @@ FLASHMEM static bool pad_release(uint8_t pad)
 FLASHMEM static void update_lights(uint8_t shown)
 {
   jam_light(JAM_LED_PLAY, seq.running ? JAM_ON : JAM_DIM);
-  jam_light(JAM_LED_REC, jam_record ? JAM_ON : JAM_DIM);
+  jam_light(JAM_LED_REC, (live_context() ? live().isRecording : jam_record) ? JAM_ON : JAM_DIM);
+  jam_light(JAM_LED_GRID, jam_held(JAM_GRID) ? JAM_ON : shown == VIEW_LIVE ? JAM_DIM : 0);
   jam_light(JAM_LED_PAD_MODE, shown == VIEW_PAD ? JAM_ON : JAM_DIM);
-  jam_light(JAM_LED_SONG, shown == VIEW_ARRANGE || shown == VIEW_SCENE ? JAM_ON : JAM_DIM);
-  jam_light(JAM_LED_STEP, shown == VIEW_STEP ? JAM_ON : JAM_DIM);
+  jam_light(JAM_LED_SONG, shown == VIEW_ARRANGE || shown == VIEW_SCENE || shown == VIEW_LIVE_SONG ? JAM_ON : JAM_DIM);
+  jam_light(JAM_LED_STEP, shown == VIEW_STEP || shown == VIEW_LIVE ? JAM_ON : JAM_DIM);
   jam_light(JAM_LED_MUTE, shown == VIEW_MUTE && !solo_mode() ? JAM_ON : JAM_DIM);
   jam_light(JAM_LED_SOLO, solo_mode() || seq.solo_track < NUM_SEQ_TRACKS ? JAM_ON : JAM_DIM);
 
@@ -873,11 +1125,11 @@ FLASHMEM static void update_lights(uint8_t shown)
     { JAM_PAGE_RIGHT, JAM_LED_PAGE_RIGHT, step || jam_held(JAM_SHIFT) },
     { JAM_UP, JAM_LED_UP, arrange || scene || native_step || shown == VIEW_PAD },
     { JAM_DOWN, JAM_LED_DOWN, arrange || scene || native_step || shown == VIEW_PAD },
-    { JAM_LEFT, JAM_LED_LEFT, scene || native_step },
-    { JAM_RIGHT, JAM_LED_RIGHT, scene || native_step },
+    { JAM_LEFT, JAM_LED_LEFT, scene || native_step || shown == VIEW_LIVE_SONG },
+    { JAM_RIGHT, JAM_LED_RIGHT, scene || native_step || shown == VIEW_LIVE_SONG },
     { JAM_SELECT, JAM_LED_SELECT, arrange || scene || native_step },
-    { JAM_CLEAR, JAM_LED_CLEAR, arrange || scene || native_step },
-    { JAM_DUPLICATE, JAM_LED_DUPLICATE, scene || native_step },
+    { JAM_CLEAR, JAM_LED_CLEAR, arrange || scene || native_step || live_view(shown) },
+    { JAM_DUPLICATE, JAM_LED_DUPLICATE, scene || native_step || live_view(shown) },
     { JAM_TEMPO, JAM_LED_TEMPO, true },
     { JAM_BROWSE, JAM_LED_BROWSE, true },
     { JAM_SHIFT, JAM_LED_SHIFT, false },
@@ -929,6 +1181,8 @@ void jam_control_loop(void)
   case VIEW_MUTE: mute_draw(); break;
   case VIEW_STEP: if (!apc) step_draw(); break;
   case VIEW_PAD: pad_draw(); break;
+  case VIEW_LIVE: live_draw(); break;
+  case VIEW_LIVE_SONG: live_song_draw(); break;
   default: break;
   }
   if (!apc && shown != VIEW_STEP)
@@ -950,6 +1204,8 @@ FLASHMEM bool jam_control_button(unsigned button, bool on)
       return true;
     switch (shown) {
     case VIEW_PAD: if (on) pad_press(x, y); return true;
+    case VIEW_LIVE: if (on) live_layer_pad(x, y); return true;
+    case VIEW_LIVE_SONG: if (on) live_song_pad(x, y); return true;
     case VIEW_ARRANGE: arrange_pad(x, y, on); return true;
     case VIEW_SCENE: if (on) scene_pad(x, y); return true;
     case VIEW_MUTE: if (on) mute_toggle(x); return true;
@@ -976,6 +1232,10 @@ FLASHMEM bool jam_control_button(unsigned button, bool on)
     }
     if (apc)
       return false; // the APC's track buttons
+    if (on && (live_view(shown) || (shown == VIEW_PAD && live_context()))) {
+      live_select_track(n);
+      return true;
+    }
     if (on) {
       if (shift && n == 0) {
         if (shown == VIEW_STEP)
@@ -998,7 +1258,12 @@ FLASHMEM bool jam_control_button(unsigned button, bool on)
     const uint8_t n = button - JAM_SCENE1;
     if (apc)
       return false; // the APC's right buttons
-    if (shown == VIEW_STEP) {
+    if (shown == VIEW_LIVE) {
+      if (on && jam_held(JAM_GRID))
+        live_quantize(n);
+    } else if (shown == VIEW_LIVE_SONG)
+      live_song_scene(n, on);
+    else if (shown == VIEW_STEP) {
       if (on)
         step_scene(n);
     } else if (on && shift) {
@@ -1026,6 +1291,8 @@ FLASHMEM bool jam_control_button(unsigned button, bool on)
       pinned = pinned == held ? NONE : held;
     } else if (shift)
       seq.play_mode = !seq.play_mode; // song / the pattern looped
+    else if (live_context() || live_view(view))
+      set_view(view == VIEW_LIVE_SONG ? VIEW_LIVE : VIEW_LIVE_SONG);
     else
       set_view(view == VIEW_SCENE ? VIEW_ARRANGE : VIEW_SCENE);
     break;
@@ -1034,6 +1301,10 @@ FLASHMEM bool jam_control_button(unsigned button, bool on)
       seq_undo_save_pattern(seq.active_pattern);
       seq_pattern_clear(seq.active_pattern);
       ui_seq_data_changed(SEQ_CHANGED_PATTERN);
+      break;
+    }
+    if (live_context()) { // the live sequencer's layers
+      set_view(VIEW_LIVE);
       break;
     }
 #if defined APC
@@ -1070,7 +1341,14 @@ FLASHMEM bool jam_control_button(unsigned button, bool on)
     break;
 
   case JAM_PLAY:
-    if (shift)
+    if (live_context() && !seq.running) { // as the live sequencer's start: with REC a count-in
+      live().seq_started_from_pattern_mode = !live().isSongMode;
+      if (live().isRecording)
+        liveSeq.startCountIn();
+      else
+        liveSeq.start();
+      live_changed();
+    } else if (shift)
       restart();
     else if (!seq.running)
       handleStart();
@@ -1078,6 +1356,15 @@ FLASHMEM bool jam_control_button(unsigned button, bool on)
       handleStop();
     break;
   case JAM_REC:
+    if (live_context()) { // the live sequencer's REC; Shift + REC: start with a count-in
+      live().isRecording = shift || !live().isRecording;
+      if (shift && !seq.running) {
+        live().seq_started_from_pattern_mode = !live().isSongMode;
+        liveSeq.startCountIn();
+      }
+      live_changed();
+      break;
+    }
     jam_record = !jam_record;
     if (jam_record)
       seq_undo_save_pattern(seq.active_pattern);
@@ -1094,7 +1381,13 @@ FLASHMEM bool jam_control_button(unsigned button, bool on)
 
   case JAM_PAGE_LEFT:
   case JAM_PAGE_RIGHT:
-    if (shift) {
+    if (shift && live_context()) {
+      if (button == JAM_PAGE_RIGHT) // the grid song's loop
+        live().gridLoopEnabled = !live().gridLoopEnabled;
+      else // Shift + <: a metronome track
+        liveSeq.AddMetronome();
+      live_changed();
+    } else if (shift) {
       if (button == JAM_PAGE_RIGHT)
         toggle_loop();
     } else if (apc)
@@ -1129,6 +1422,10 @@ FLASHMEM bool jam_control_button(unsigned button, bool on)
       scene_first = constrain((int)scene_first + (button == JAM_LEFT ? -8 : 8), 0, SONG_LENGTH - 8);
     } else if (shown == VIEW_STEP && !apc) // piano roll: steps 1..8 / 9..16
       roll_first = button == JAM_LEFT ? 0 : 8;
+    else if (shown == VIEW_LIVE_SONG) {
+      arr_follow = false;
+      grid_first = constrain((int)grid_first + (button == JAM_LEFT ? -8 : 8), 0, LiveSequencer::LiveSeqData::GRIDSONGLEN - 8);
+    }
     break;
 
   case JAM_BROWSE: virtual_input_shortcut(2); break; // voice select
@@ -1170,7 +1467,12 @@ FLASHMEM void jam_control_state(char* reply, size_t size)
 #else
   const int mode = -1;
 #endif
-  snprintf(reply, size,
+  const LiveSequencer::LiveSeqData& d = live();
+  char layers[LiveSequencer::LIVESEQUENCER_NUM_LAYERS + 1]; // the active track's: 0 none, m muted, p playing
+  for (uint8_t l = 0; l < LiveSequencer::LIVESEQUENCER_NUM_LAYERS; l++)
+    layers[l] = l >= d.trackSettings[d.activeTrack].layerCount ? '0' : d.tracks[d.activeTrack].layerMutes & (1 << l) ? 'm' : 'p';
+  layers[LiveSequencer::LIVESEQUENCER_NUM_LAYERS] = '\0';
+  const int length = snprintf(reply, size,
            "view=%s pinned=%s mode=%d pattern=%u bpm=%u running=%u recording=%u play_mode=%u "
            "song_step=%d loop_start=%u loop_end=%u first=%u follow=%u track=%u mutes=%s solo=%u "
            "focus=%u scenes=%u chains=%u requested=%u apc=%u sample=%u samples=%u roll_low=%u roll_first=%u "
@@ -1181,6 +1483,13 @@ FLASHMEM void jam_control_state(char* reply, size_t size)
            selected_track, mutes, seq.solo_track,
            scene_focus, scene_first, chain_first, seq.requested_song_step, step_apc, activeSample,
            sample_first, roll_low, roll_first, pattern_follow, accent, keyboard_layout(), key_low, drum_first, notes);
+  if (length > 0 && (size_t)length < size)
+    snprintf(reply + length, size - length,
+             " live=%u live_track=%u live_layers=%s live_rec=%u quantize=%u grid_focus=%u grid_first=%u "
+             "grid_start=%u grid_end=%u grid_loop=%u grid_cell=%u",
+             live_context(), d.activeTrack, layers, d.isRecording, d.trackSettings[d.activeTrack].quantizeDenom,
+             grid_focus, grid_first, d.gridPlaybackStartStep, d.gridPlaybackEndStep, d.gridLoopEnabled,
+             d.gridSongSteps ? d.gridStep(grid_focus, d.activeTrack, 0) : 0);
 }
 
 #endif
