@@ -416,6 +416,7 @@ void draw_song_arranger_buttons(void);
 void draw_song_arranger_config_grid(void);
 void draw_song_arranger_enable_button(void);
 void handle_song_arranger_touch(uint8_t button_index);
+void song_arranger_request_part(uint8_t part_index);
 
 void sequencer(void);
 void sequencer_part2(void);
