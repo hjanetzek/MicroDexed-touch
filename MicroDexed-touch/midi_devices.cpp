@@ -279,6 +279,10 @@ FLASHMEM void midiControlChange(uint8_t control, uint8_t value, uint8_t channel,
   }
 }
 
+#ifdef MASCHINE_JAM
+#include "maschine_jam.h"
+#endif
+
 #if defined APC
 
 #if (APC != 1) // regular apc mini mk2
@@ -301,10 +305,6 @@ extern void apc_fader_control(uint8_t in1, uint8_t in2);
 
 extern void start_MIDI_input_timer();
 extern void stop_MIDI_input_timer();
-
-#ifdef MASCHINE_JAM
-#include "maschine_jam.h"
-#endif
 
 // is this message from the APC (and not e.g. a keyboard on channel 1)?
 static bool apc_source(const char* midi_device, byte inChannel)
