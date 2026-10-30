@@ -187,6 +187,12 @@ void jam_light(unsigned led, uint8_t brightness)
     set_mono(led, brightness);
 }
 
+void jam_strip(unsigned strip, unsigned leds, uint8_t colour)
+{
+  if (strip < STRIPS && !apc_on)
+    set_strip_bar(strip, leds < STRIP_LEDS ? leds : STRIP_LEDS, colour);
+}
+
 FLASHMEM void jam_clear_grid(void)
 {
   for (unsigned i = 0; i < RGB_LEDS; i++)
@@ -235,15 +241,15 @@ static void apc_press(uint8_t note)
   apc_input(midi::NoteOff, note, 0);
 }
 
-// Shift + APC right button 1..3: the pattern editor, song or mute matrix mode
+// Shift + APC right button 1..3: the pattern editor, song or mute matrix
+// mode (the APC may not have seen Shift held: it was the control's then)
 FLASHMEM static void apc_set_mode(uint8_t right_button)
 {
-  const bool shift = jam_held(JAM_SHIFT);
-  if (!shift)
-    apc_input(midi::NoteOn, APC_SHIFT, 127);
+  apc_input(midi::NoteOn, APC_SHIFT, 127);
   apc_press(APC_SCENE1 + right_button);
-  if (!shift)
-    apc_input(midi::NoteOff, APC_SHIFT, 0);
+  apc_input(midi::NoteOff, APC_SHIFT, 0);
+  if (jam_held(JAM_SHIFT))
+    apc_input(midi::NoteOn, APC_SHIFT, 127);
 }
 
 FLASHMEM void jam_apc(bool on)
@@ -449,9 +455,12 @@ static void handle_strip(unsigned strip, int position)
 {
   events++;
 #if defined APC
-  if (apc_on)
+  if (apc_on) {
     apc_strip(strip, position);
+    return;
+  }
 #endif
+  jam_control_strip(strip, position);
 }
 
 // report 1: [0] ID, [1] encoder (low nibble), [2..16] button bits (LSB first)
@@ -573,10 +582,7 @@ void maschine_jam_loop(void)
 #if defined APC
     if (apc_on)
       apc_update_strips();
-    else
 #endif
-      for (unsigned i = 0; i < STRIPS; i++)
-        set_strip_bar(i, 0, 0);
     // the master level (shares master_peak_l/r with the mixer page's meters)
     update_level(0, master_peak_l.read());
     update_level(1, master_peak_r.read());

@@ -128,6 +128,7 @@ extern bool mdtracker_step_recording_active(void);
 // ---------------------------------------------------------------------------
 
 void mdtracker_force_full_redraw(void);
+bool mdtracker_generate_next(void); // GENERATE again, the next variant
 void mdtracker_invalidate_step(uint8_t step);
 void mdtracker_invalidate_cursor_row(void);
 void mdtracker_invalidate_velocity_step(uint8_t step);

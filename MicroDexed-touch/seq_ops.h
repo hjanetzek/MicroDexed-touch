@@ -51,6 +51,7 @@ bool seq_request_song_step(uint8_t step);
 
 enum { SEQ_CHANGED_SONG = 1, SEQ_CHANGED_LOOP = 2, SEQ_CHANGED_PATTERN = 4, SEQ_CHANGED_MUTES = 8 };
 void ui_seq_data_changed(uint8_t what); // redraws the open page if it shows it
+void ui_seq_step_changed(uint8_t step);  // a step of the shown pattern
 
 // ---- one level of undo: save before an edit, undo / redo it ----
 
