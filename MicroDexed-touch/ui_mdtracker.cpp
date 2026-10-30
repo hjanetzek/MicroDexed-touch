@@ -6,6 +6,7 @@
 
 #include "config.h"
 #include "sequencer.h"
+#include "seq_ops.h"
 #include "synth_dexed.h"
 #include "synth_mda_epiano.h"
 #include "microsynth.h"
@@ -1338,15 +1339,7 @@ static FLASHMEM void _mdt_update_oled_help(void)
 // ===========================================================================
 static FLASHMEM void _mdt_action_clear_pattern(void)
 {
-  const uint8_t pat = seq.active_pattern;
-
-  memset(seq.note_data[pat], 0, sizeof(seq.note_data[pat]));
-  memset(seq.vel[pat], 0, sizeof(seq.vel[pat]));
-
-  // FX columns: INS = 0xFF (none), CMD = MDT_FX_NONE, PAR = 0
-  memset(seq.fx_inst[pat], 0xFF, sizeof(seq.fx_inst[pat]));
-  memset(seq.fx_cmd[pat], MDT_FX_NONE, sizeof(seq.fx_cmd[pat]));
-  memset(seq.fx_val[pat], 0, sizeof(seq.fx_val[pat]));
+  seq_pattern_clear(seq.active_pattern);
 }
 
 static FLASHMEM void _mdt_action_clear_step(void)
@@ -1375,91 +1368,27 @@ static FLASHMEM void _mdt_action_clear_step(void)
 
 static FLASHMEM void _mdt_action_clear_all_patterns(void)
 {
-  for (uint8_t i = 0; i < NUM_SEQ_PATTERN; i++) {
-    memset(seq.note_data[i], 0, sizeof(seq.note_data[i]));
-    memset(seq.vel[i], 0, sizeof(seq.vel[i]));
-    memset(seq.fx_inst[i], 0xFF, sizeof(seq.fx_inst[i]));
-    memset(seq.fx_cmd[i], MDT_FX_NONE, sizeof(seq.fx_cmd[i]));
-    memset(seq.fx_val[i], 0, sizeof(seq.fx_val[i]));
-    seq.content_type[i] = 0;
-  }
+  seq_pattern_clear_all();
 }
 
 static FLASHMEM void _mdt_action_copy_pattern(uint8_t dst)
 {
-  if (dst >= NUM_SEQ_PATTERN || dst == seq.active_pattern) return;
-  memcpy(seq.note_data[dst], seq.note_data[seq.active_pattern], sizeof(seq.note_data[0]));
-  memcpy(seq.vel[dst], seq.vel[seq.active_pattern], sizeof(seq.vel[0]));
-  seq.content_type[dst] = seq.content_type[seq.active_pattern];
-  memcpy(seq.fx_inst[dst], seq.fx_inst[seq.active_pattern], sizeof(seq.fx_inst[0]));
-  memcpy(seq.fx_cmd[dst], seq.fx_cmd[seq.active_pattern], sizeof(seq.fx_cmd[0]));
-  memcpy(seq.fx_val[dst], seq.fx_val[seq.active_pattern], sizeof(seq.fx_val[0]));
+  seq_pattern_copy(seq.active_pattern, dst);
 }
 
 static FLASHMEM void _mdt_action_swap_pattern(uint8_t dst)
 {
-  if (dst >= NUM_SEQ_PATTERN || dst == seq.active_pattern) return;
-  uint8_t tmp_notes[16], tmp_vel[16], tmp_fx_i[16], tmp_fx_c[16], tmp_fx_v[16];
-  uint8_t tmp_ct;
-
-  memcpy(tmp_notes, seq.note_data[dst], 16);
-  memcpy(tmp_vel, seq.vel[dst], 16);
-  memcpy(tmp_fx_i, seq.fx_inst[dst], 16);
-  memcpy(tmp_fx_c, seq.fx_cmd[dst], 16);
-  memcpy(tmp_fx_v, seq.fx_val[dst], 16);
-  tmp_ct = seq.content_type[dst];
-
-  memcpy(seq.note_data[dst], seq.note_data[seq.active_pattern], 16);
-  memcpy(seq.vel[dst], seq.vel[seq.active_pattern], 16);
-  memcpy(seq.fx_inst[dst], seq.fx_inst[seq.active_pattern], 16);
-  memcpy(seq.fx_cmd[dst], seq.fx_cmd[seq.active_pattern], 16);
-  memcpy(seq.fx_val[dst], seq.fx_val[seq.active_pattern], 16);
-  seq.content_type[dst] = seq.content_type[seq.active_pattern];
-
-  memcpy(seq.note_data[seq.active_pattern], tmp_notes, 16);
-  memcpy(seq.vel[seq.active_pattern], tmp_vel, 16);
-  memcpy(seq.fx_inst[seq.active_pattern], tmp_fx_i, 16);
-  memcpy(seq.fx_cmd[seq.active_pattern], tmp_fx_c, 16);
-  memcpy(seq.fx_val[seq.active_pattern], tmp_fx_v, 16);
-  seq.content_type[seq.active_pattern] = tmp_ct;
+  seq_pattern_swap(seq.active_pattern, dst);
 }
 
 static FLASHMEM void _mdt_action_fill_pattern(uint8_t sample, uint8_t step_div)
 {
-  uint8_t step = (step_div == 0) ? 4 : (step_div == 1) ? 2 : 1;
-  const bool is_drum = (seq.content_type[seq.active_pattern] == 0 ||
-    seq.content_type[seq.active_pattern] == 3);
-  for (uint8_t i = 0; i < 16; i += step) {
-    if (is_drum && sample < NUM_DRUMSET_CONFIG) {
-      seq.note_data[seq.active_pattern][i] = drum_config[sample].midinote;
-      seq.vel[seq.active_pattern][i] = 120;
-    }
-    else if (!is_drum) {
-      seq.note_data[seq.active_pattern][i] = sample;
-      seq.vel[seq.active_pattern][i] = 120;
-    }
-  }
+  seq_pattern_fill(seq.active_pattern, sample, step_div);
 }
 
 static FLASHMEM void _mdt_action_transpose_pattern(int8_t amount)
 {
-  uint8_t tmp[16];
-  memcpy(tmp, seq.note_data[seq.active_pattern], 16);
-  const bool is_drum = (seq.content_type[seq.active_pattern] == 0 ||
-    seq.content_type[seq.active_pattern] == 3);
-  for (uint8_t i = 0; i < 16; i++) {
-    if (tmp[i] == 0 || tmp[i] == 130) continue;
-    if (is_drum) {
-      if (seq.vel[seq.active_pattern][i] >= 210) {
-        int16_t n = (int16_t)tmp[i] + amount;
-        if (n >= 0 && n < 254) seq.note_data[seq.active_pattern][i] = (uint8_t)n;
-      }
-    }
-    else {
-      int16_t n = (int16_t)tmp[i] + amount;
-      if (n > 0 && n < 254) seq.note_data[seq.active_pattern][i] = (uint8_t)n;
-    }
-  }
+  seq_pattern_transpose(seq.active_pattern, amount);
 }
 
 static FLASHMEM void _mdt_backup_pattern(void)
@@ -1582,18 +1511,7 @@ static FLASHMEM uint8_t _mdt_pattern_len(void)
 // ===========================================================================
 static FLASHMEM void _mdt_action_clear_cols(uint8_t mode)
 {
-  const uint8_t pat = seq.active_pattern;
-  for (uint8_t s = 0; s < 16; s++) {
-    if (mode == 0) {
-      seq.fx_inst[pat][s] = 0xFF;
-      seq.fx_cmd[pat][s] = MDT_FX_NONE;
-      seq.fx_val[pat][s] = 0;
-    }
-    else {
-      seq.note_data[pat][s] = 0;
-      seq.vel[pat][s] = 0;
-    }
-  }
+  seq_pattern_clear_columns(seq.active_pattern, mode);
 }
 
 // ===========================================================================
@@ -1607,17 +1525,8 @@ static FLASHMEM bool _mdt_quantize_allowed(void)
 
 static FLASHMEM void _mdt_action_quantize(uint8_t root, uint8_t scale)
 {
-  if (scale >= MDT_NUM_SCALES) return;
-  const uint16_t mask = mdt_scales[scale].mask;
-  const uint8_t pat = seq.active_pattern;
-  for (uint8_t s = 0; s < 16; s++) {
-    const uint8_t n = seq.note_data[pat][s];
-    if (n == 0 || n > 127) continue;
-    for (uint8_t d = 0; d <= 6; d++) {
-      if (n > d && _mdt_pc_in(mask, root, n - d)) { seq.note_data[pat][s] = n - d; break; }
-      if (n + d <= 127 && _mdt_pc_in(mask, root, n + d)) { seq.note_data[pat][s] = n + d; break; }
-    }
-  }
+  if (scale < MDT_NUM_SCALES)
+    seq_pattern_quantize(seq.active_pattern, root, mdt_scales[scale].mask);
 }
 
 // ===========================================================================

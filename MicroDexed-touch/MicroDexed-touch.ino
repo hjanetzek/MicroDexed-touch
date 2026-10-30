@@ -6563,6 +6563,7 @@ FLASHMEM void handleStop(void)
     seq.recording = false;
     seq.note_in = 0;
     seq.step = 0;
+    seq.requested_song_step = 99;
     midi_bpm_counter = 0;
     midi_bpm_timer = 0;
     seq.arp_step = 0;
