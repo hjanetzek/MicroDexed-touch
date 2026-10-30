@@ -28,8 +28,9 @@
       layers playing at the focused step
     - Mute (MUTE / SOLO held, or pinned with + SONG): a column per track,
       pads and group buttons mute / solo it
-   The view follows the page opened on the screen. The D-pad and encoder
-   work the Jam's views, not MDT's encoders.
+   The Jam leads: choosing a view opens its page on the screen, and a page
+   opened on the screen switches the Jam's view. The D-pad and encoder work
+   the Jam's views, not MDT's encoders.
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -111,21 +112,64 @@ static void set_view(uint8_t v)
   pinned = NONE;
 }
 
-// the view follows the page opened on the screen
+static LiveSequencer::LiveSeqData& live(void);
+
+// the Jam leads: a view opens its page on the screen (the Pad view keeps the
+// page, the live sequencer's views set its pattern / song mode)
+FLASHMEM static void open_page(uint8_t v)
+{
+  LCDML_FuncPtr_pu8 page = nullptr;
+  switch (v) {
+  case VIEW_LIVE:
+  case VIEW_LIVE_SONG:
+    if (v == VIEW_LIVE_SONG) // the Jam's song view is the grid song
+      live().useGridSongMode = true;
+    liveSeq.setSongMode(v == VIEW_LIVE_SONG, true);
+    page = UI_func_livesequencer;
+    break;
+  case VIEW_STEP: page = UI_func_mdtracker_pattern_editor; break;
+  case VIEW_SCENE:
+  case VIEW_ARRANGE: page = UI_func_song; break;
+  case VIEW_MUTE: page = UI_func_seq_mute_matrix; break;
+  default: break;
+  }
+  if (page != nullptr && !page_open(page))
+    virtual_input_jump_func(page);
+}
+
+// a view chosen on the Jam
+FLASHMEM static void go_view(uint8_t v)
+{
+  set_view(v);
+  open_page(v);
+}
+
+// a page opened on the screen: the Jam's view, if it does not show that page
+// already (the Pad view stays)
 FLASHMEM static void follow_page(void)
 {
+  // the live sequencer's mode button switches the Jam too
+  if (page_open(UI_func_livesequencer) && (view == VIEW_LIVE || view == VIEW_LIVE_SONG))
+    view = live().isSongMode ? VIEW_LIVE_SONG : VIEW_LIVE;
+
   const uint8_t id = LCDML.FUNC_getID();
   if (id == page_id)
     return;
   page_id = id;
-  if (page_open(UI_func_song))
-    set_view(VIEW_ARRANGE);
-  else if (page_open(UI_func_mdtracker_pattern_editor))
+  if (view == VIEW_PAD)
+    return;
+  if (page_open(UI_func_song)) {
+    if (view != VIEW_SCENE && view != VIEW_ARRANGE)
+      set_view(VIEW_ARRANGE);
+  } else if (page_open(UI_func_mdtracker_pattern_editor))
     set_view(VIEW_STEP);
-  else if (page_open(UI_func_seq_mute_matrix))
-    set_view(VIEW_MUTE);
-  else if (page_open(UI_func_livesequencer))
-    set_view(VIEW_LIVE);
+  else if (page_open(UI_func_seq_mute_matrix)) {
+    if (pinned == NONE)
+      set_view(VIEW_MUTE);
+  } else if (page_open(UI_func_livesequencer)) {
+    if (view != VIEW_LIVE && view != VIEW_LIVE_SONG)
+      set_view(live().isSongMode ? VIEW_LIVE_SONG : VIEW_LIVE);
+  }
 }
 
 // ---- transport ----
@@ -1286,15 +1330,22 @@ FLASHMEM bool jam_control_button(unsigned button, bool on)
 
   switch (button) {
   case JAM_SONG:
-    if (jam_held(JAM_MUTE) || jam_held(JAM_SOLO)) { // pin (or unpin) the mode held
+    if (jam_held(JAM_MUTE) || jam_held(JAM_SOLO)) { // pin (or unpin) the mode held: the mute matrix page
       const unsigned held = jam_held(JAM_SOLO) ? JAM_SOLO : JAM_MUTE;
       pinned = pinned == held ? NONE : held;
-    } else if (shift)
-      seq.play_mode = !seq.play_mode; // song / the pattern looped
-    else if (live_context() || live_view(view))
-      set_view(view == VIEW_LIVE_SONG ? VIEW_LIVE : VIEW_LIVE_SONG);
-    else
-      set_view(view == VIEW_SCENE ? VIEW_ARRANGE : VIEW_SCENE);
+      open_page(pinned != NONE ? VIEW_MUTE : view);
+    } else if (shift) // the live sequencer's song mode
+      go_view(VIEW_LIVE_SONG);
+    else { // the live sequencer's loops, then the song (scenes, arrange); first the loops
+      // if the screen does not show the view's page (e.g. just attached)
+      const bool song_page = page_open(UI_func_song), live_page = page_open(UI_func_livesequencer);
+      if (view == VIEW_LIVE && live_page)
+        go_view(VIEW_SCENE);
+      else if (view == VIEW_SCENE && song_page)
+        go_view(VIEW_ARRANGE);
+      else
+        go_view(VIEW_LIVE);
+    }
     break;
   case JAM_STEP:
     if (jam_held(JAM_CLEAR) && shown == VIEW_STEP && !apc) { // CLEAR + STEP: the pattern
@@ -1303,15 +1354,11 @@ FLASHMEM bool jam_control_button(unsigned button, bool on)
       ui_seq_data_changed(SEQ_CHANGED_PATTERN);
       break;
     }
-    if (live_context()) { // the live sequencer's layers
-      set_view(VIEW_LIVE);
-      break;
-    }
 #if defined APC
     if (shift) // MDT's APC pattern editor, or back
       step_apc = !step_apc;
 #endif
-    set_view(VIEW_STEP);
+    go_view(VIEW_STEP);
     break;
   case JAM_CLEAR:
     if (shift && shown == VIEW_STEP && !apc) { // Shift + CLEAR: the FX columns
@@ -1336,8 +1383,10 @@ FLASHMEM bool jam_control_button(unsigned button, bool on)
     break;
   case JAM_MUTE:
   case JAM_SOLO:
-    if (pinned == button)
+    if (pinned == button) { // unpinned: back to the view's page
       pinned = NONE;
+      open_page(view);
+    }
     break;
 
   case JAM_PLAY:
