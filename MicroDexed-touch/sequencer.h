@@ -102,6 +102,7 @@ typedef struct sequencer_s
     uint8_t current_track_type_of_active_pattern;
     bool track_mute[NUM_SEQ_TRACKS];
     uint8_t mute_mode = 0;
+    uint8_t solo_track = 99; // the only track playing, 99: none (the mutes stay)
     const uint8_t piano[48] = { 0,1,0,1,0,0,1,0,1,0,1,0,0,1,0,1,0,0,1,0,1,0,1,0,0,1,0,1,0,0,1,0,1,0,1,0,0,1,0,1,0,0,1,0,1,0,1,0 };
     const uint8_t piano2[13] = { 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 1, 1 };
     bool midi_learn_active = false;
@@ -429,5 +430,7 @@ void print_single_pattern_pianoroll_in_pattern_editor(int xpos, int ypos, uint8_
 void print_chord_name(uint8_t currentstep);
 uint8_t find_longest_chain();
 uint8_t get_chain_length_from_current_track(uint8_t tr);
+bool seq_track_audible(uint8_t track); // not muted and not silenced by a solo
+void seq_toggle_solo(uint8_t track);
 
 #endif

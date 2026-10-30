@@ -14491,6 +14491,34 @@ FLASHMEM void UI_func_arpeggio(uint8_t param)
   }
 }
 
+// the mute matrix page: touching a track mutes / unmutes it, or with SOLO on
+// solos it (seq_toggle_solo())
+bool mute_matrix_solo;
+
+// a track button: bright if audible, highlighted if soloed
+FLASHMEM void print_mute_matrix_track(uint8_t track)
+{
+  const uint8_t spacerx = 90;
+  const uint8_t x = track % 4, y = track / 4;
+  char buf[4];
+  const bool audible = seq_track_audible(track);
+  TouchButton::drawButton(x * spacerx, 95 + y * 55, "TRACK:", itoa(track + 1, buf, 10),
+    seq.solo_track == track ? TouchButton::BUTTON_HIGHLIGHTED : audible ? TouchButton::BUTTON_ACTIVE : TouchButton::BUTTON_NORMAL);
+#if defined APC
+  apc(64 - 16 + x * 2 - 8 * y * 3, audible ? 78 : 1, 6);
+#endif
+}
+
+// the row above the tracks: SOLO and the mute timing
+FLASHMEM void print_mute_matrix_modes()
+{
+  const uint8_t spacerx = 90;
+  TouchButton::drawButton(0, 35, "SOLO", "", mute_matrix_solo ? TouchButton::BUTTON_ACTIVE : TouchButton::BUTTON_NORMAL);
+  TouchButton::drawButton(1 * spacerx, 35, "REAL", "TIME", seq.mute_mode == 0 ? TouchButton::BUTTON_ACTIVE : TouchButton::BUTTON_NORMAL);
+  TouchButton::drawButton(2 * spacerx, 35, "NEXT", "PATTRN", seq.mute_mode == 1 ? TouchButton::BUTTON_ACTIVE : TouchButton::BUTTON_NORMAL);
+  TouchButton::drawButton(3 * spacerx, 35, "SONG", "STEP", seq.mute_mode == 2 ? TouchButton::BUTTON_ACTIVE : TouchButton::BUTTON_NORMAL);
+}
+
 FLASHMEM void UI_func_seq_mute_matrix(uint8_t param)
 {
   if (LCDML.FUNC_setup()) // ****** SETUP *********
@@ -14512,67 +14540,14 @@ FLASHMEM void UI_func_seq_mute_matrix(uint8_t param)
     display.setCursor(1 + 5 * CHAR_width_small, 2);
     display.print(F("MATRIX"));
     display.setTextColor(COLOR_SYSTEXT, COLOR_BACKGROUND);
-    setCursor_textGrid_small(0, 4);
-    display.print(F("MUTE/UNMUTE"));
-    setCursor_textGrid_small(0, 5);
-    display.print(F("AT/IN:"));
     helptext_l(back_text);
-    helptext_r(F("TOUCH SCREEN TO MUTE/UNMUTE"));
+    helptext_r(F("TOUCH: MUTE/UNMUTE, SOLO ON: SOLO"));
   }
   if (LCDML.FUNC_loop()) // ****** LOOP *********
   {
-    uint8_t button_count = 0;
-    char buf[4];
-    uint8_t spacerx = 90;
-
-    for (uint8_t y = 0; y < 3; y++)
-    {
-      for (uint8_t x = 0; x < 4; x++)
-      {
-        if (y < 2)
-        {
-          if (!seq.track_mute[button_count])
-          {
-            TouchButton::drawButton(x * spacerx, 95 + y * 55, "TRACK:", itoa(button_count + 1, buf, 10), TouchButton::BUTTON_ACTIVE);
-#if defined APC
-            apc(64 - 16 + x * 2 - 8 * y * 3, 78, 6);
-#endif
-          }
-          else
-          {
-            TouchButton::drawButton(x * spacerx, 95 + y * 55, "TRACK:", itoa(button_count + 1, buf, 10), TouchButton::BUTTON_NORMAL);
-#if defined APC
-            apc(64 - 16 + x * 2 - 8 * y * 3, 1, 6);
-#endif
-          }
-          button_count++;
-        }
-        else
-        {
-          if (x == 1)
-          {
-            if (seq.mute_mode == 0)
-              TouchButton::drawButton(x * spacerx, 35, "REAL", "TIME", TouchButton::BUTTON_ACTIVE);
-            else
-              TouchButton::drawButton(x * spacerx, 35, "REAL", "TIME", TouchButton::BUTTON_NORMAL);
-          }
-          else if (x == 2)
-          {
-            if (seq.mute_mode == 1)
-              TouchButton::drawButton(x * spacerx, 35, "NEXT", "PATTRN", TouchButton::BUTTON_ACTIVE);
-            else
-              TouchButton::drawButton(x * spacerx, 35, "NEXT", "PATTRN", TouchButton::BUTTON_NORMAL);
-          }
-          else if (x == 3)
-          {
-            if (seq.mute_mode == 2)
-              TouchButton::drawButton(x * spacerx, 35, "SONG", "STEP", TouchButton::BUTTON_ACTIVE);
-            else
-              TouchButton::drawButton(x * spacerx, 35, "SONG", "STEP", TouchButton::BUTTON_NORMAL);
-          }
-        }
-      }
-    }
+    for (uint8_t track = 0; track < NUM_SEQ_TRACKS; track++)
+      print_mute_matrix_track(track);
+    print_mute_matrix_modes();
   }
   if (LCDML.FUNC_close()) // ****** STABLE END *********
   {

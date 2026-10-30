@@ -109,6 +109,19 @@ FLASHMEM uint8_t get_song_length()
 }
 
 
+FLASHMEM bool seq_track_audible(uint8_t track)
+{
+  if (seq.solo_track < NUM_SEQ_TRACKS)
+    return track == seq.solo_track;
+  return !seq.track_mute[track];
+}
+
+// solo the track, or end its solo
+FLASHMEM void seq_toggle_solo(uint8_t track)
+{
+  seq.solo_track = seq.solo_track == track ? 99 : track;
+}
+
 FLASHMEM uint8_t get_chain_length_from_current_track(uint8_t tr)
 {
   uint8_t stepcounter = 0;
@@ -862,7 +875,7 @@ FLASHMEM void sequencer_part1(void)
     }
 
     // Main processing (identical conditions to original)
-    if (seq.current_pattern[d] < NUM_SEQ_PATTERN && seq.current_chain[d] != 99 && !seq.track_mute[d]) {
+    if (seq.current_pattern[d] < NUM_SEQ_PATTERN && seq.current_chain[d] != 99 && seq_track_audible(d)) {
 
     //   if (seq.note_data[seq.current_pattern[d]][seq.step] > 0) {
     //     if (seq.track_type[d] == 0) {
