@@ -1112,6 +1112,13 @@ void LiveSequencer::notifyLayerButtonsChanged() {
   }
 }
 
+void LiveSequencer::notifyControllerChanged() {
+  if (ui_liveSeq) {
+    ui_liveSeq->drawUpdates(UI_LiveSequencer::drawTopButtons | UI_LiveSequencer::drawTrackButtons |
+      UI_LiveSequencer::drawLayerButtons | UI_LiveSequencer::drawSongLayers | UI_LiveSequencer::drawActiveTrackSubLabel);
+  }
+}
+
 FLASHMEM void LiveSequencer::initOnce(void) {
 
   tickTimer.begin([] { TeensyTimerTool::tick(); }, 0.1ms);
