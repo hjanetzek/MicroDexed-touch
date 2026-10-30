@@ -168,18 +168,7 @@ toolsPages[TOOLS_PATTERN].push_back(patternEditorButton);
       }
     },
     [this](auto* b) { // clickedHandler (short press)
-      const bool newIsSongMode = !data.isSongMode;
-      currentPage = newIsSongMode ? PAGE_SONG : PAGE_PATTERN;
-
-      if (data.useGridSongMode && !newIsSongMode) {
-        gridEditor.exit();
-      }
-
-      if (isModeToolActive()) {
-        currentTools = newIsSongMode ? TOOLS_SONG : TOOLS_PATTERN;
-      }
-      data.isSongMode = newIsSongMode;
-      instance->redrawScreen();
+      setSongMode(!data.isSongMode);
     },
     [this](auto* b) { // longPressHandler
       if (data.isSongMode) {
@@ -778,6 +767,24 @@ FLASHMEM void UI_LiveSequencer::onStopped(void) {
 
 bool disableDirectMIDIinput;
 
+FLASHMEM void UI_LiveSequencer::setSongMode(bool songMode, bool showGridEditor) {
+  gridEditorRequested = songMode && showGridEditor;
+  if (songMode == data.isSongMode)
+    return;
+  currentPage = songMode ? PAGE_SONG : PAGE_PATTERN;
+
+  if (data.useGridSongMode && !songMode) {
+    gridEditor.exit();
+  }
+
+  if (isModeToolActive()) {
+    currentTools = songMode ? TOOLS_SONG : TOOLS_PATTERN;
+  }
+  data.isSongMode = songMode;
+  if (isVisible)
+    redrawScreen();
+}
+
 FLASHMEM void UI_LiveSequencer::processLCDM(void) {
   // ****** SETUP *********
   if (LCDML.FUNC_setup()) {
@@ -807,6 +814,11 @@ FLASHMEM void UI_LiveSequencer::processLCDM(void) {
   }
   // ****** LOOP *********
   if (LCDML.FUNC_loop()) {
+    if (gridEditorRequested) {
+      gridEditorRequested = false;
+      if (data.isSongMode && data.useGridSongMode && !gridEditor.isActive())
+        gridEditor.enter();
+    }
 
     const EncoderEvents e = getEncoderEvents(ENC_R);
     const EncoderEvents e_left = getEncoderEvents(ENC_L);

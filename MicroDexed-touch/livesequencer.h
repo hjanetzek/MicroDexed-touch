@@ -27,6 +27,8 @@ void notifyLayerGridChanged();
 void notifyLayerButtonsChanged();
 // a controller changed the transport, the active track, layers or quantize: redraw
 void notifyControllerChanged();
+// pattern or song mode, as the page's mode button (song: with the grid editor)
+void setSongMode(bool songMode, bool showGridEditor = false);
 
   enum EventSource : uint8_t {
     EVENT_SONG = 0,

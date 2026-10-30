@@ -1116,6 +1116,13 @@ void LiveSequencer::notifyControllerChanged() {
   if (ui_liveSeq) {
     ui_liveSeq->drawUpdates(UI_LiveSequencer::drawTopButtons | UI_LiveSequencer::drawTrackButtons |
       UI_LiveSequencer::drawLayerButtons | UI_LiveSequencer::drawSongLayers | UI_LiveSequencer::drawActiveTrackSubLabel);
+    ui_liveSeq->requestGridEditorRedraw();
+  }
+}
+
+FLASHMEM void LiveSequencer::setSongMode(bool songMode, bool showGridEditor) {
+  if (ui_liveSeq) {
+    ui_liveSeq->setSongMode(songMode, showGridEditor);
   }
 }
 
