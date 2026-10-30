@@ -11,7 +11,11 @@
       chain colours, the playing step pulsing, the loop range; SELECT + pad
       + encoder: the cell's chain, CLEAR + pad: empty it; two pads: the loop;
       scene buttons: the song arranger's parts
-    - Step (STEP): MDT's APC pattern editor (with APC built)
+    - Step (STEP, the pattern editor page) on the pattern shown
+      (seq.active_pattern): drum patterns - rows 1, 2 the 16 steps, 3, 4 their
+      velocities, 5..8 the kit's samples; instrument and chord patterns - a
+      piano roll, 8 notes x 8 steps; scene buttons = the patterns of the
+      selected track's chain; Shift + STEP: MDT's APC pattern editor (APC built)
     - Mute (MUTE / SOLO held, or pinned with + SONG): a column per track,
       pads and group buttons mute / solo it
    The view follows the page opened on the screen. The D-pad and encoder
@@ -35,6 +39,7 @@
 #include "ui_mdtracker.h"
 #include "virtual_input.h"
 #include "seq_ops.h"
+#include "drums.h"
 #include "jam_control.h"
 #if defined APC
 #include "apc.h"
@@ -46,6 +51,11 @@ extern LCDMenuLib2 LCDML;
 extern void handleStart(void);
 extern void handleStop(void);
 extern void update_seq_speed(void);
+extern void handleNoteOn(byte inChannel, byte inNumber, byte inVelocity, byte device);
+extern void pattern_editor_play_current_step(uint8_t step);
+extern drum_config_t drum_config[NUM_DRUMSET_CONFIG];
+extern uint8_t activeSample;
+extern uint8_t drum_midi_channel;
 
 enum { VIEW_ARRANGE, VIEW_STEP, VIEW_MUTE, VIEW_SCENE };
 static const char* const VIEW_NAME[] = { "arrange", "step", "mute", "scene" };
@@ -431,6 +441,303 @@ FLASHMEM static void mute_toggle(uint8_t track)
   ui_seq_data_changed(SEQ_CHANGED_MUTES);
 }
 
+// ---- Step view ----
+
+static bool step_apc;               // Shift + STEP: MDT's APC pattern editor (APC built)
+static bool pattern_follow;         // Shift + A: show the pattern the track plays
+static bool accent;                 // Shift + SELECT: new steps at the accent velocity
+static uint8_t sample_first;        // drums: the sample on row 5's left
+static uint8_t roll_low = 48;       // piano roll: the note on the bottom row
+static uint8_t roll_first;          // piano roll: the first step shown, 0 or 8
+static const uint8_t VELOCITY = 120, ACCENT_VELOCITY = 127;
+
+static bool drum_pattern(uint8_t pattern)
+{
+  return seq.content_type[pattern] == 0 || seq.content_type[pattern] == 3;
+}
+
+// the step playing now if a track plays the pattern, else -1
+static int8_t playhead(uint8_t pattern)
+{
+  if (!seq.running)
+    return -1;
+  for (uint8_t t = 0; t < NUM_SEQ_TRACKS; t++)
+    if (seq.current_pattern[t] == pattern && seq.current_chain[t] < NUM_CHAINS)
+      return seq.step > 0 ? seq.step - 1 : 15 - seq.pattern_len_dec; // seq.step: the next step
+  return -1;
+}
+
+// the drum sample of a MIDI note (drum_config[].midinote), -1: none
+static int drum_sample(uint8_t note)
+{
+  for (int n = 0; n < NUM_DRUMSET_CONFIG; n++)
+    if (drum_config[n].midinote == note)
+      return n;
+  return -1;
+}
+
+// the sample on a step of a drum pattern (pitched samples: in the velocity)
+static int step_sample(uint8_t pattern, uint8_t step)
+{
+  const uint8_t note = seq.note_data[pattern][step];
+  if (note == 0 || seq.content_type[pattern] != 0)
+    return -1;
+  return drum_sample(seq.vel[pattern][step] >= 210 ? seq.vel[pattern][step] : note);
+}
+
+static uint8_t sample_colour(int n, unsigned level = 2)
+{
+  return n < 0 ? jam_colour(JAM_WHITE, 0) : jam_colour(HUES[n % 7], level == 2 && n / 7 % 2 ? 3 : level);
+}
+
+FLASHMEM static void show_pattern(uint8_t pattern)
+{
+  if (pattern < NUM_SEQ_PATTERN && pattern != seq.active_pattern) {
+    seq.active_pattern = pattern;
+    ui_seq_data_changed(SEQ_CHANGED_PATTERN);
+  }
+}
+
+// the selected track's chain: playing, else at the Scene view's focused step
+static int8_t track_chain(void)
+{
+  if (seq.running && seq.current_chain[selected_track] < NUM_CHAINS)
+    return seq.current_chain[selected_track];
+  const uint8_t chain = seq.song[selected_track][scene_focus];
+  return chain < NUM_CHAINS ? chain : -1;
+}
+
+FLASHMEM static void select_track(uint8_t track)
+{
+  selected_track = track;
+  const int8_t chain = track_chain();
+  if (chain >= 0)
+    show_pattern(seq.running && seq.current_pattern[track] < NUM_SEQ_PATTERN ? seq.current_pattern[track] : seq.chain[chain][0]);
+}
+
+// scene buttons: the chain's patterns (white: shown, pulsing: playing)
+FLASHMEM static void step_draw_scenes(void)
+{
+  const int8_t chain = track_chain();
+  for (uint8_t i = 0; i < 8; i++) {
+    const uint8_t pattern = chain >= 0 ? seq.chain[chain][i] : 99;
+    if (pattern >= NUM_SEQ_PATTERN) {
+      jam_scene(i, 0);
+      continue;
+    }
+    const bool playing = seq.running && seq.current_chain[selected_track] == chain && seq.chain_counter[selected_track] == i;
+    const uint8_t c = pattern == seq.active_pattern ? jam_colour(JAM_WHITE) : playing ? jam_colour(JAM_GREEN) : jam_colour(HUES[pattern % 7], 0);
+    jam_scene(i, c, playing ? JAM_PULSE : JAM_SOLID);
+  }
+}
+
+// the strips: the velocities of steps 1..8 (Shift: 9..16)
+FLASHMEM static void step_draw_strips(void)
+{
+  const uint8_t pattern = seq.active_pattern, first = jam_held(JAM_SHIFT) ? 8 : 0;
+  for (uint8_t i = 0; i < 8; i++) {
+    const uint8_t s = first + i;
+    const uint8_t vel = seq.vel[pattern][s];
+    const bool has = seq.note_data[pattern][s] != 0 && seq.note_data[pattern][s] != 130 && vel < 128;
+    jam_strip(i, has ? (vel * 11 + 63) / 127 : 0, jam_colour(JAM_BLUE, 1));
+  }
+}
+
+FLASHMEM static void drum_draw(void)
+{
+  const uint8_t pattern = seq.active_pattern;
+  const int8_t head = playhead(pattern);
+  const uint8_t length = 16 - seq.pattern_len_dec;
+  for (uint8_t s = 0; s < 16; s++) {
+    const uint8_t x = s % 8, y = s / 8;
+    const uint8_t note = seq.note_data[pattern][s], vel = seq.vel[pattern][s];
+    uint8_t c = note == 0 ? 0 : sample_colour(step_sample(pattern, s));
+    if (s >= length && c)
+      c &= ~3; // beyond the pattern's length: dim
+    jam_pad(x, y, s == head ? jam_colour(JAM_WHITE) : c);
+    uint8_t v = 0; // velocity: 3 levels, pitched samples cyan
+    if (note != 0)
+      v = vel >= 210 ? jam_colour(JAM_CYAN, 1) : jam_colour(JAM_BLUE, vel >= 96 ? 2 : vel >= 48 ? 1 : 0);
+    jam_pad(x, y + 2, v);
+  }
+  for (uint8_t i = 0; i < 32; i++) {
+    const int n = sample_first + i;
+    const bool active = n == activeSample;
+    jam_pad(i % 8, 4 + i / 8, n < NUM_DRUMSET_CONFIG ? sample_colour(n, active ? 2 : 0) : 0, active ? JAM_PULSE : JAM_SOLID);
+  }
+}
+
+FLASHMEM static void roll_draw(void)
+{
+  const uint8_t pattern = seq.active_pattern;
+  const int8_t head = playhead(pattern);
+  const uint8_t hue = seq.content_type[pattern] == 2 ? JAM_PURPLE : JAM_GREEN; // chords
+  for (uint8_t x = 0; x < 8; x++) {
+    const uint8_t s = roll_first + x;
+    const uint8_t note = seq.note_data[pattern][s];
+    const bool has = note != 0 && note != 130;
+    for (uint8_t y = 0; y < 8; y++) {
+      const uint8_t row_note = roll_low + 7 - y;
+      uint8_t c = 0;
+      if (has && note == row_note)
+        c = jam_colour(hue);
+      else if (has && ((y == 0 && note > row_note) || (y == 7 && note < row_note)))
+        c = jam_colour(JAM_ORANGE, 0); // above / below the rows shown
+      else if (s == head)
+        c = jam_colour(JAM_WHITE, 0);
+      else if (row_note % 12 == 0)
+        c = jam_colour(JAM_BLUE, 0); // C
+      jam_pad(x, y, c);
+    }
+  }
+}
+
+FLASHMEM static void step_draw(void)
+{
+  if (pattern_follow && seq.running && seq.current_chain[selected_track] < NUM_CHAINS)
+    show_pattern(seq.current_pattern[selected_track]);
+  if (drum_pattern(seq.active_pattern))
+    drum_draw();
+  else
+    roll_draw();
+  step_draw_scenes();
+  step_draw_strips();
+  for (uint8_t i = 0; i < 8; i++) {
+    if (jam_held(JAM_SHIFT) && i == 0) // Shift + A: follow
+      jam_group(i, jam_colour(JAM_GREEN, pattern_follow ? 2 : 0));
+    else if (jam_held(JAM_SHIFT) && i == 4) // Shift + E: generate
+      jam_group(i, drum_pattern(seq.active_pattern) ? 0 : jam_colour(JAM_PURPLE, 0));
+    else
+      jam_group(i, i == selected_track ? jam_colour(JAM_WHITE) : 0);
+  }
+}
+
+FLASHMEM static void step_clear(uint8_t pattern, uint8_t step)
+{
+  seq_undo_save_pattern(pattern);
+  seq.note_data[pattern][step] = 0;
+  seq.vel[pattern][step] = 0;
+  ui_seq_step_changed(step);
+}
+
+FLASHMEM static void drum_pad(uint8_t x, uint8_t y)
+{
+  const uint8_t pattern = seq.active_pattern;
+  if (y >= 4) { // a sample: active (and heard)
+    const int n = sample_first + (y - 4) * 8 + x;
+    if (n >= NUM_DRUMSET_CONFIG)
+      return;
+    activeSample = n;
+    if (!jam_held(JAM_SELECT) && drum_config[n].midinote < 128)
+      handleNoteOn(drum_midi_channel, drum_config[n].midinote, VELOCITY, 0);
+    return;
+  }
+
+  const uint8_t s = (y % 2) * 8 + x;
+  uint8_t& note = seq.note_data[pattern][s];
+  uint8_t& vel = seq.vel[pattern][s];
+  if (y >= 2) { // a velocity: 127, 96, 64, 32
+    if (note != 0 && vel < 128) {
+      seq_undo_save_pattern(pattern);
+      vel = vel >= 127 ? 96 : vel >= 96 ? 64 : vel >= 64 ? 32 : 127;
+      ui_seq_step_changed(s);
+    }
+    return;
+  }
+
+  if (jam_held(JAM_CLEAR))
+    step_clear(pattern, s);
+  else if (jam_held(JAM_SELECT)) { // the step's sample active
+    const int n = step_sample(pattern, s);
+    if (n >= 0)
+      activeSample = n;
+  } else if (seq.content_type[pattern] == 0 && activeSample < NUM_DRUMSET_CONFIG) {
+    // as MDT's pattern editors: the same sample again clears the step
+    seq_undo_save_pattern(pattern);
+    const uint8_t midinote = drum_config[activeSample].midinote;
+    if (midinote > 209) { // a pitched sample: the sample in the velocity
+      if (note == 0)
+        note = 72;
+      vel = midinote;
+    } else if (note == midinote) {
+      note = 0;
+      vel = 0;
+    } else {
+      note = midinote;
+      vel = accent ? ACCENT_VELOCITY : VELOCITY;
+    }
+    ui_seq_step_changed(s);
+    pattern_editor_play_current_step(s);
+  }
+}
+
+FLASHMEM static void roll_pad(uint8_t x, uint8_t y)
+{
+  const uint8_t pattern = seq.active_pattern, s = roll_first + x;
+  const uint8_t row_note = roll_low + 7 - y;
+  uint8_t& note = seq.note_data[pattern][s];
+  uint8_t& vel = seq.vel[pattern][s];
+  if (jam_held(JAM_CLEAR) || note == row_note) {
+    step_clear(pattern, s);
+    return;
+  }
+  seq_undo_save_pattern(pattern);
+  const bool chord = seq.content_type[pattern] == 2;
+  if (note == 0 || note == 130 || (!chord && (vel == 0 || vel > 127)))
+    vel = chord ? 200 : accent ? ACCENT_VELOCITY : VELOCITY; // chords: the chord type
+  note = row_note; // one note per step: the step's note moves
+  ui_seq_step_changed(s);
+  pattern_editor_play_current_step(s);
+}
+
+// Shift + scene: 1 undo, 2 redo, 5..8 transpose -1, +1, -12, +12;
+// scene: show that pattern of the chain
+FLASHMEM static void step_scene(uint8_t n)
+{
+  if (jam_held(JAM_SHIFT)) {
+    static const int8_t TRANSPOSE[4] = { -1, 1, -12, 12 };
+    if (n < 2)
+      undo_redo(n == 1);
+    else if (n >= 4) {
+      seq_undo_save_pattern(seq.active_pattern);
+      seq_pattern_transpose(seq.active_pattern, TRANSPOSE[n - 4]);
+      ui_seq_data_changed(SEQ_CHANGED_PATTERN);
+    }
+    return;
+  }
+  const int8_t chain = track_chain();
+  if (chain >= 0 && seq.chain[chain][n] < NUM_SEQ_PATTERN) {
+    pattern_follow = false;
+    show_pattern(seq.chain[chain][n]);
+  }
+}
+
+// < >: the pattern before / after; DUPLICATE + < >: copied there first
+FLASHMEM static void step_page(int direction)
+{
+  const uint8_t to = (seq.active_pattern + NUM_SEQ_PATTERN + direction) % NUM_SEQ_PATTERN;
+  if (jam_held(JAM_DUPLICATE)) {
+    seq_undo_save_pattern(to);
+    seq_pattern_copy(seq.active_pattern, to);
+  }
+  pattern_follow = false;
+  show_pattern(to);
+}
+
+FLASHMEM static void step_strip(unsigned strip, int position)
+{
+  if (position < 0)
+    return;
+  const uint8_t pattern = seq.active_pattern, s = (jam_held(JAM_SHIFT) ? 8 : 0) + strip;
+  if (seq.note_data[pattern][s] == 0 || seq.note_data[pattern][s] == 130 || seq.vel[pattern][s] > 127)
+    return;
+  const uint8_t vel = max(1, position * 127 / 1023);
+  if (vel != seq.vel[pattern][s]) {
+    seq.vel[pattern][s] = vel;
+    ui_seq_step_changed(s);
+  }
+}
+
 // ---- LEDs ----
 
 FLASHMEM static void update_lights(uint8_t shown)
@@ -444,22 +751,25 @@ FLASHMEM static void update_lights(uint8_t shown)
 
   // usable: dim, held: on
   const bool step = shown == VIEW_STEP, arrange = shown == VIEW_ARRANGE, scene = shown == VIEW_SCENE;
+  const bool native_step = step && !step_apc;
   const struct { unsigned button, led; bool usable; } BUTTONS[] = {
     { JAM_PAGE_LEFT, JAM_LED_PAGE_LEFT, step },
     { JAM_PAGE_RIGHT, JAM_LED_PAGE_RIGHT, step || jam_held(JAM_SHIFT) },
-    { JAM_UP, JAM_LED_UP, arrange || scene },
-    { JAM_DOWN, JAM_LED_DOWN, arrange || scene },
-    { JAM_LEFT, JAM_LED_LEFT, scene },
-    { JAM_RIGHT, JAM_LED_RIGHT, scene },
-    { JAM_SELECT, JAM_LED_SELECT, arrange || scene },
-    { JAM_CLEAR, JAM_LED_CLEAR, arrange || scene },
-    { JAM_DUPLICATE, JAM_LED_DUPLICATE, scene },
+    { JAM_UP, JAM_LED_UP, arrange || scene || native_step },
+    { JAM_DOWN, JAM_LED_DOWN, arrange || scene || native_step },
+    { JAM_LEFT, JAM_LED_LEFT, scene || native_step },
+    { JAM_RIGHT, JAM_LED_RIGHT, scene || native_step },
+    { JAM_SELECT, JAM_LED_SELECT, arrange || scene || native_step },
+    { JAM_CLEAR, JAM_LED_CLEAR, arrange || scene || native_step },
+    { JAM_DUPLICATE, JAM_LED_DUPLICATE, scene || native_step },
     { JAM_TEMPO, JAM_LED_TEMPO, true },
     { JAM_BROWSE, JAM_LED_BROWSE, true },
     { JAM_SHIFT, JAM_LED_SHIFT, false },
   };
   for (const auto& b : BUTTONS)
     jam_light(b.led, jam_held(b.button) ? JAM_ON : b.usable ? JAM_DIM : 0);
+  if (native_step && accent) // Shift + SELECT
+    jam_light(JAM_LED_SELECT, JAM_ON);
 }
 
 // ---- for the driver ----
@@ -482,7 +792,7 @@ void jam_control_loop(void)
   const uint8_t shown = shown_view();
 
 #if defined APC
-  const bool apc = shown == VIEW_STEP; // MDT's APC pattern editor
+  const bool apc = shown == VIEW_STEP && step_apc; // MDT's APC pattern editor
 #else
   const bool apc = false;
 #endif
@@ -497,8 +807,12 @@ void jam_control_loop(void)
   case VIEW_ARRANGE: arrange_draw(); break;
   case VIEW_SCENE: scene_draw(); break;
   case VIEW_MUTE: mute_draw(); break;
+  case VIEW_STEP: if (!apc) step_draw(); break;
   default: break;
   }
+  if (!apc && shown != VIEW_STEP)
+    for (uint8_t i = 0; i < 8; i++)
+      jam_strip(i, 0, 0);
   update_lights(shown);
 }
 
@@ -507,6 +821,7 @@ FLASHMEM bool jam_control_button(unsigned button, bool on)
 {
   const uint8_t shown = shown_view();
   const bool shift = jam_held(JAM_SHIFT);
+  const bool apc = shown == VIEW_STEP && step_apc;
 
   if (button >= JAM_PAD1 && button < JAM_PAD1 + 64) {
     const uint8_t x = (button - JAM_PAD1) % 8, y = (button - JAM_PAD1) / 8;
@@ -514,6 +829,16 @@ FLASHMEM bool jam_control_button(unsigned button, bool on)
     case VIEW_ARRANGE: arrange_pad(x, y, on); return true;
     case VIEW_SCENE: if (on) scene_pad(x, y); return true;
     case VIEW_MUTE: if (on) mute_toggle(x); return true;
+    case VIEW_STEP:
+      if (apc)
+        return false;
+      if (on) {
+        if (drum_pattern(seq.active_pattern))
+          drum_pad(x, y);
+        else
+          roll_pad(x, y);
+      }
+      return true;
     default: return false;
     }
   }
@@ -525,11 +850,20 @@ FLASHMEM bool jam_control_button(unsigned button, bool on)
         mute_toggle(n);
       return true;
     }
-    if (shown == VIEW_STEP)
+    if (apc)
       return false; // the APC's track buttons
     if (on) {
-      if (shift && n == 0)
-        arr_follow = !arr_follow;
+      if (shift && n == 0) {
+        if (shown == VIEW_STEP)
+          pattern_follow = !pattern_follow;
+        else
+          arr_follow = !arr_follow;
+      } else if (shift && n == 4 && shown == VIEW_STEP) { // Shift + E: generate (instrument patterns)
+        seq_undo_save_pattern(seq.active_pattern);
+        if (mdtracker_generate_next())
+          ui_seq_data_changed(SEQ_CHANGED_PATTERN);
+      } else if (shown == VIEW_STEP)
+        select_track(n);
       else
         selected_track = n;
     }
@@ -538,9 +872,12 @@ FLASHMEM bool jam_control_button(unsigned button, bool on)
 
   if (button >= JAM_SCENE1 && button < JAM_SCENE1 + 8) {
     const uint8_t n = button - JAM_SCENE1;
-    if (shown == VIEW_STEP)
+    if (apc)
       return false; // the APC's right buttons
-    if (on && shift) {
+    if (shown == VIEW_STEP) {
+      if (on)
+        step_scene(n);
+    } else if (on && shift) {
       if (n < 2)
         undo_redo(n == 1);
     } else if (shown == VIEW_SCENE)
@@ -550,7 +887,7 @@ FLASHMEM bool jam_control_button(unsigned button, bool on)
     return true;
   }
   if (button == JAM_SHIFT)
-    return shown != VIEW_STEP; // the APC's Shift
+    return !apc; // the APC's Shift
 
   if (!on) {
     if (button == JAM_DUPLICATE)
@@ -568,7 +905,40 @@ FLASHMEM bool jam_control_button(unsigned button, bool on)
     else
       set_view(view == VIEW_SCENE ? VIEW_ARRANGE : VIEW_SCENE);
     break;
-  case JAM_STEP: set_view(VIEW_STEP); break;
+  case JAM_STEP:
+    if (jam_held(JAM_CLEAR) && shown == VIEW_STEP && !apc) { // CLEAR + STEP: the pattern
+      seq_undo_save_pattern(seq.active_pattern);
+      seq_pattern_clear(seq.active_pattern);
+      ui_seq_data_changed(SEQ_CHANGED_PATTERN);
+      break;
+    }
+#if defined APC
+    if (shift) // MDT's APC pattern editor, or back
+      step_apc = !step_apc;
+#endif
+    set_view(VIEW_STEP);
+    break;
+  case JAM_CLEAR:
+    if (shift && shown == VIEW_STEP && !apc) { // Shift + CLEAR: the FX columns
+      seq_undo_save_pattern(seq.active_pattern);
+      seq_pattern_clear_columns(seq.active_pattern, 0);
+      ui_seq_data_changed(SEQ_CHANGED_PATTERN);
+    }
+    break;
+  case JAM_DUPLICATE:
+    if (shift && shown == VIEW_STEP && !apc) { // Shift + DUPLICATE: copied to the next empty pattern
+      const int to = seq_pattern_next_empty(seq.active_pattern);
+      if (to >= 0) {
+        seq_pattern_copy(seq.active_pattern, to);
+        pattern_follow = false;
+        show_pattern(to);
+      }
+    }
+    break;
+  case JAM_SELECT:
+    if (shift && shown == VIEW_STEP) // Shift + SELECT: accent
+      accent = !accent;
+    break;
   case JAM_MUTE:
   case JAM_SOLO:
     if (pinned == button)
@@ -597,8 +967,10 @@ FLASHMEM bool jam_control_button(unsigned button, bool on)
     if (shift) {
       if (button == JAM_PAGE_RIGHT)
         toggle_loop();
-    } else if (shown == VIEW_STEP)
+    } else if (apc)
       jam_apc_pattern(button == JAM_PAGE_LEFT ? -1 : 1);
+    else if (shown == VIEW_STEP)
+      step_page(button == JAM_PAGE_LEFT ? -1 : 1);
     break;
 
   case JAM_UP:
@@ -607,13 +979,20 @@ FLASHMEM bool jam_control_button(unsigned button, bool on)
       arrange_scroll(button == JAM_UP ? -8 : 8);
     else if (shown == VIEW_SCENE)
       chain_first = constrain((int)chain_first + (button == JAM_UP ? -8 : 8), 0, NUM_CHAINS - 8);
+    else if (shown == VIEW_STEP && !apc) {
+      if (drum_pattern(seq.active_pattern)) // the samples by a row
+        sample_first = constrain((int)sample_first + (button == JAM_UP ? -8 : 8), 0, (NUM_DRUMSET_CONFIG - 1) / 8 * 8);
+      else // the notes by 8, Shift: by 1
+        roll_low = constrain((int)roll_low + (button == JAM_UP ? 1 : -1) * (shift ? 1 : 8), 0, 120);
+    }
     break;
   case JAM_LEFT:
   case JAM_RIGHT:
     if (shown == VIEW_SCENE) { // the song steps before / after
       arr_follow = false;
       scene_first = constrain((int)scene_first + (button == JAM_LEFT ? -8 : 8), 0, SONG_LENGTH - 8);
-    }
+    } else if (shown == VIEW_STEP && !apc) // piano roll: steps 1..8 / 9..16
+      roll_first = button == JAM_LEFT ? 0 : 8;
     break;
 
   case JAM_BROWSE: virtual_input_shortcut(2); break; // voice select
@@ -635,6 +1014,12 @@ void jam_control_encoder(int steps)
   }
 }
 
+void jam_control_strip(unsigned strip, int position)
+{
+  if (shown_view() == VIEW_STEP && !step_apc)
+    step_strip(strip, position);
+}
+
 FLASHMEM void jam_control_state(char* reply, size_t size)
 {
   char mutes[NUM_SEQ_TRACKS + 1];
@@ -649,12 +1034,14 @@ FLASHMEM void jam_control_state(char* reply, size_t size)
   snprintf(reply, size,
            "view=%s pinned=%s mode=%d pattern=%u bpm=%u running=%u recording=%u play_mode=%u "
            "song_step=%d loop_start=%u loop_end=%u first=%u follow=%u track=%u mutes=%s solo=%u "
-           "focus=%u scenes=%u chains=%u requested=%u",
+           "focus=%u scenes=%u chains=%u requested=%u apc=%u sample=%u samples=%u roll_low=%u roll_first=%u "
+           "pattern_follow=%u accent=%u",
            VIEW_NAME[shown_view()], pinned == JAM_MUTE ? "mute" : pinned == JAM_SOLO ? "solo" : "none",
            mode, seq.active_pattern, seq.bpm, seq.running, seq.recording, seq.play_mode,
            seq.current_song_step, seq.loop_start, seq.loop_end, arr_first, arr_follow,
            selected_track, mutes, seq.solo_track,
-           scene_focus, scene_first, chain_first, seq.requested_song_step);
+           scene_focus, scene_first, chain_first, seq.requested_song_step, step_apc, activeSample,
+           sample_first, roll_low, roll_first, pattern_follow, accent);
 }
 
 #endif

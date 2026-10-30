@@ -2530,6 +2530,19 @@ static FLASHMEM void _mdt_form_draw_all(void)
   for (uint8_t i = 0; i <= _mdt_form_nfields(); i++) _mdt_form_draw_row(i);
 }
 
+// the shown pattern generated again with the next variant and the GENERATE
+// form's other settings (for controllers); false: not an instrument pattern
+FLASHMEM bool mdtracker_generate_next(void)
+{
+  if (!_mdt_generate_allowed())
+    return false;
+  mdt_gen_val[MDT_GF_SEED]++;
+  _mdt_action_generate(mdt_gen_val[MDT_GF_ROOT], mdt_gen_val[MDT_GF_CHORD],
+    mdt_gen_val[MDT_GF_OCT], mdt_gen_val[MDT_GF_STYLE],
+    mdt_gen_val[MDT_GF_DENS], mdt_gen_val[MDT_GF_SEED]);
+  return true;
+}
+
 static FLASHMEM void _mdt_form_preview(void)
 {
   _mdt_restore_pattern();

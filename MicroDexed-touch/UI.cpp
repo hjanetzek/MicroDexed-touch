@@ -14493,6 +14493,12 @@ FLASHMEM void UI_func_arpeggio(uint8_t param)
   }
 }
 
+FLASHMEM void ui_seq_step_changed(uint8_t step)
+{
+  if (LCDML.FUNC_getID() == LCDML.OTHER_getIDFromFunction(UI_func_mdtracker_pattern_editor))
+    mdtracker_invalidate_step(step);
+}
+
 void print_mute_matrix_track(uint8_t track);
 
 // sequencer data changed by an editor or controller (seq_ops.h): redraw the

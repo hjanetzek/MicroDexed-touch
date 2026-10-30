@@ -6,7 +6,8 @@
    jam_control.cpp is the control, maschine_jam.cpp the driver (HID reports,
    LEDs, blinking, strips, level meters). This header is the interface
    between the two. Build flag MASCHINE_JAM; with APC also built, the Step
-   view is MDT's APC pattern editor, the Jam acting as an APC mini mk2.
+   view's Shift + STEP is MDT's APC pattern editor, the Jam acting as an APC
+   mini mk2.
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -101,6 +102,7 @@ void jam_scene(unsigned n, uint8_t colour, uint8_t mode = JAM_SOLID);           
 void jam_group(unsigned n, uint8_t colour, uint8_t mode = JAM_SOLID);           // n 0..7
 void jam_light(unsigned led, uint8_t brightness);                               // mono LEDs
 void jam_clear_grid(void); // pads, scene and group buttons off
+void jam_strip(unsigned strip, unsigned leds, uint8_t colour); // a bar of 0..11 LEDs from the bottom
 // the pads, scene and group buttons, Shift and the strips as an APC mini mk2
 // (MDT's apc.cpp): its LEDs shown, these controls sent as APC messages
 void jam_apc(bool on);
@@ -112,6 +114,7 @@ void jam_control_attached(void);
 // a button; false: not taken (then sent to the APC while jam_apc() is on)
 bool jam_control_button(unsigned button, bool on);
 void jam_control_encoder(int steps);
+void jam_control_strip(unsigned strip, int position); // 0..1023, -1: released
 void jam_control_loop(void); // every few ms: the screen's page, the LEDs
 void jam_control_state(char* reply, size_t size); // "jam state", key=value ...
 
