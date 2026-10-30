@@ -192,6 +192,7 @@ uint8_t step = 0;
     uint8_t temp_active_menu = 99;
 
     int8_t current_song_step = 0;
+    uint8_t requested_song_step = 99; // seq_request_song_step(): next song step, 99: none
     int8_t current_chain[NUM_SEQ_TRACKS] = { 99, 99, 99, 99, 99, 99, 99, 99 };
     int8_t current_pattern[NUM_SEQ_TRACKS] = { 99, 99, 99, 99, 99, 99, 99, 99 };
     int8_t chain_counter[NUM_SEQ_TRACKS] = { 0, 0, 0, 0, 0, 0, 0, 0 };
@@ -430,6 +431,7 @@ void print_single_pattern_pianoroll_in_pattern_editor(int xpos, int ypos, uint8_
 void print_chord_name(uint8_t currentstep);
 uint8_t find_longest_chain();
 uint8_t get_chain_length_from_current_track(uint8_t tr);
+bool song_step_in_loop(uint8_t step); // with a loop set
 bool seq_track_audible(uint8_t track); // not muted and not silenced by a solo
 void seq_toggle_solo(uint8_t track);
 

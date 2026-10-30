@@ -29,6 +29,7 @@
 #include "UI.h"
 #include "ui_mdtracker.h"
 #include "virtual_input.h"
+#include "seq_ops.h"
 #include "jam_control.h"
 #if defined APC
 #include "apc.h"
@@ -40,11 +41,6 @@ extern LCDMenuLib2 LCDML;
 extern void handleStart(void);
 extern void handleStop(void);
 extern void update_seq_speed(void);
-extern void print_song_loop_arrows();
-extern void print_song_loop_text();
-extern void print_chain_matrix_in_song_page();
-extern bool song_page_full_draw_pattern_complete;
-extern void print_mute_matrix_track(uint8_t track);
 
 enum { VIEW_ARRANGE, VIEW_STEP, VIEW_MUTE };
 static const char* const VIEW_NAME[] = { "arrange", "step", "mute" };
@@ -128,23 +124,11 @@ static bool loop_set(void)
   return seq.loop_start < SONG_LENGTH && seq.loop_end < SONG_LENGTH;
 }
 
-// the loop range, as the sequencer plays it (start > end: start, then 0..end)
-static bool in_loop(uint8_t step)
-{
-  if (seq.loop_start <= seq.loop_end)
-    return step >= seq.loop_start && step <= seq.loop_end;
-  return step == seq.loop_start || step <= seq.loop_end;
-}
-
 FLASHMEM static void set_loop(uint8_t start, uint8_t end)
 {
   seq.loop_start = start;
   seq.loop_end = end;
-  if (page_open(UI_func_song)) {
-    print_song_loop_arrows();
-    print_song_loop_text();
-    clear_song_playhead();
-  }
+  ui_seq_data_changed(SEQ_CHANGED_LOOP);
 }
 
 // Shift + >: the loop off, or the last one on again
@@ -169,14 +153,6 @@ static bool arr_range_set;        // a second pad set the loop
 static int8_t arr_focus_track = -1; // SELECT + pad: the cell the encoder edits
 static uint8_t arr_focus_step;
 
-FLASHMEM static void song_changed(void)
-{
-  if (page_open(UI_func_song)) {
-    song_page_full_draw_pattern_complete = false;
-    print_chain_matrix_in_song_page();
-  }
-}
-
 FLASHMEM static void arrange_scroll(int steps)
 {
   arr_follow = false;
@@ -199,7 +175,7 @@ FLASHMEM static void arrange_draw(void)
   for (uint8_t y = 0; y < 8; y++) {
     const uint8_t step = arr_first + y;
     const bool playing = seq.running && step == seq.current_song_step;
-    const bool inside = loop && in_loop(step);
+    const bool inside = loop && song_step_in_loop(step);
     for (uint8_t x = 0; x < NUM_SEQ_TRACKS; x++) {
       const uint8_t chain = seq.song[x][step];
       uint8_t c;
@@ -232,7 +208,7 @@ FLASHMEM static void arrange_pad(uint8_t x, uint8_t y, bool on)
       arr_focus_step = step;
     } else if (jam_held(JAM_CLEAR)) {
       seq.song[x][step] = 99;
-      song_changed();
+      ui_seq_data_changed(SEQ_CHANGED_SONG);
     } else if (jam_held(JAM_SHIFT))
       set_loop(99, 99);
     else if (arr_held < 0) {
@@ -259,7 +235,7 @@ FLASHMEM static bool arrange_encoder(int steps)
   uint8_t& cell = seq.song[arr_focus_track][arr_focus_step];
   const int chain = constrain((cell < NUM_CHAINS ? (int)cell : -1) + steps, -1, NUM_CHAINS - 1);
   cell = chain < 0 ? 99 : chain;
-  song_changed();
+  ui_seq_data_changed(SEQ_CHANGED_SONG);
   return true;
 }
 
@@ -296,9 +272,7 @@ FLASHMEM static void mute_toggle(uint8_t track)
     seq_toggle_solo(track);
   else
     seq.track_mute[track] = !seq.track_mute[track];
-  if (page_open(UI_func_seq_mute_matrix))
-    for (uint8_t t = 0; t < NUM_SEQ_TRACKS; t++)
-      print_mute_matrix_track(t);
+  ui_seq_data_changed(SEQ_CHANGED_MUTES);
 }
 
 // ---- LEDs ----

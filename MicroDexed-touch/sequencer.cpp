@@ -109,6 +109,14 @@ FLASHMEM uint8_t get_song_length()
 }
 
 
+// the loop range as played: start > end plays start, then 0..end
+FLASHMEM bool song_step_in_loop(uint8_t step)
+{
+  if (seq.loop_start <= seq.loop_end)
+    return step >= seq.loop_start && step <= seq.loop_end;
+  return step == seq.loop_start || step <= seq.loop_end;
+}
+
 FLASHMEM bool seq_track_audible(uint8_t track)
 {
   if (seq.solo_track < NUM_SEQ_TRACKS)
@@ -427,7 +435,15 @@ FLASHMEM void handle_pattern_end_in_song_mode()
 
         if (seq.chain_counter[d] == find_longest_chain() && songstep_increased == false)
         {
-          seq.current_song_step++;
+          if (seq.requested_song_step < SONG_LENGTH) // seq_request_song_step()
+          {
+            seq.current_song_step = seq.requested_song_step;
+            seq.requested_song_step = 99;
+            if (seq.loop_start < SONG_LENGTH && seq.loop_end < SONG_LENGTH && !song_step_in_loop(seq.current_song_step))
+              seq.loop_start = seq.loop_end = 99; // the loop would take it back
+          }
+          else
+            seq.current_song_step++;
           for (uint8_t z = 0; z < NUM_SEQ_TRACKS; z++)
           {
             seq.chain_counter[z] = 0;

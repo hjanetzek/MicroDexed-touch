@@ -41,6 +41,8 @@
 #include "template_mixer.hpp"
 #include "drumset.h"
 #include "sequencer.h"
+#include "seq_ops.h"
+#include "ui_mdtracker.h"
 #include "touch.h"
 #include "splash_image.h"
 #include "dexed_sd.h"
@@ -14727,6 +14729,32 @@ FLASHMEM void UI_func_arpeggio(uint8_t param)
 
     display.setTextColor(COLOR_SYSTEXT, COLOR_BACKGROUND);
     display.fillScreen(COLOR_BACKGROUND);
+  }
+}
+
+void print_mute_matrix_track(uint8_t track);
+
+// sequencer data changed by an editor or controller (seq_ops.h): redraw the
+// open page if it shows it
+FLASHMEM void ui_seq_data_changed(uint8_t what)
+{
+  if (LCDML.FUNC_getID() == LCDML.OTHER_getIDFromFunction(UI_func_song)) {
+    if (what & SEQ_CHANGED_SONG) {
+      song_page_full_draw_pattern_complete = false;
+      print_chain_matrix_in_song_page();
+    }
+    if (what & (SEQ_CHANGED_SONG | SEQ_CHANGED_LOOP)) {
+      print_song_loop_arrows();
+      print_song_loop_text();
+      clear_song_playhead();
+    }
+  } else if (LCDML.FUNC_getID() == LCDML.OTHER_getIDFromFunction(UI_func_mdtracker_pattern_editor)) {
+    if (what & SEQ_CHANGED_PATTERN)
+      mdtracker_force_full_redraw();
+  } else if (LCDML.FUNC_getID() == LCDML.OTHER_getIDFromFunction(UI_func_seq_mute_matrix)) {
+    if (what & SEQ_CHANGED_MUTES)
+      for (uint8_t track = 0; track < NUM_SEQ_TRACKS; track++)
+        print_mute_matrix_track(track);
   }
 }
 
