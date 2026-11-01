@@ -5594,7 +5594,7 @@ FLASHMEM void handleControlChange(byte inChannel, byte inCtrl, byte inValue)
 #ifdef DEBUG
           LOG.println(F("BANK - SELECT MSB CC"));
 #endif
-          configuration.dexed[instance_id].bank = constrain((inValue << 7) & configuration.dexed[instance_id].bank, 0, MAX_BANKS - 1);
+          configuration.dexed[instance_id].bank = constrain((inValue << 7) | (configuration.dexed[instance_id].bank & 0x7f), 0, MAX_BANKS - 1);
           /* load_sd_voice(configuration.dexed[instance_id].pool, configuration.dexed[instance_id].bank, configuration.dexed[instance_id].voice, instance_id);
             if (LCDML.FUNC_getID() == LCDML.OTHER_getIDFromFunction(UI_func_voice_select))
             {
