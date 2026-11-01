@@ -195,6 +195,9 @@ extern bool esp_draw;
 
 // DEFAULT MIDI CHANNEL FOR DRUMSAMPLER
 #define DEFAULT_DRUM_MIDI_CHANNEL 10
+#ifdef LXR_DRUMS
+#define LXR_DRUMS_MIDI_CHANNEL 13	// synthesized drums, General MIDI drum notes (1-12 are taken)
+#endif
 #define NUM_CUSTOM_MIDI_MAPPINGS 18 // Number of Custom Key, CC and Button Mappings
 
 #define NUM_CUSTOM_SAMPLES 20
@@ -1274,6 +1277,9 @@ enum master_mixer_ports
   MASTER_MIX_CH_AMB,  
    MASTER_MIX_CH_TRIO,          
     MASTER_MIX_CH_ANALOG,         
+#ifdef LXR_DRUMS
+  MASTER_MIX_CH_LXR,
+#endif
   MASTER_MIX_CH_MAX,
 };
 

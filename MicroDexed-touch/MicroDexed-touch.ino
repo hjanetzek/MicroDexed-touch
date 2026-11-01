@@ -148,6 +148,9 @@ using namespace TeensyTimerTool;
 #include "synth_mda_epiano.h"
 #include "effect_stereo_panorama.h"
 #include <synth_braids.h>
+#ifdef LXR_DRUMS
+#include <synth_lxr.h>
+#endif
 #include "MultiBandCompressor.h" 
 #include "PitchSamplePlayer.h"
 #include "livesequencer.h"
@@ -256,6 +259,9 @@ AudioMixer<14> sidechain_mixer_r;
 AudioMixer<14> sidechain_mixer_l;
 
 AudioSynthBraids* synthBraids[NUM_BRAIDS];
+#ifdef LXR_DRUMS
+AudioSynthLXR lxr_drums;	// synthesized drums (the LXR V2 drum voices)
+#endif
 AudioMixer<NUM_BRAIDS> braids_mixer;
 AudioMixer<4>* braids_mixer_filter[NUM_BRAIDS];
 AudioMixer<2> braids_mixer_reverb;
@@ -596,6 +602,10 @@ const AudioConnection patchCord[] = {
 
          {drum_mixer_r, 0, master_mixer_r, MASTER_MIX_CH_DRUMS},
          {drum_mixer_l, 0, master_mixer_l, MASTER_MIX_CH_DRUMS},
+#ifdef LXR_DRUMS
+         {lxr_drums, 0, master_mixer_l, MASTER_MIX_CH_LXR},
+         {lxr_drums, 1, master_mixer_r, MASTER_MIX_CH_LXR},
+#endif
          {drum_mixer_r, 0, drum_mixer_peak_r, 0},
          {drum_mixer_l, 0, drum_mixer_peak_l, 0},
 
@@ -2121,6 +2131,11 @@ create_audio_ambient_garden_chain();
 
   master_mixer_r.gain(MASTER_MIX_CH_BRAIDS, VOL_MAX_FLOAT);
   master_mixer_l.gain(MASTER_MIX_CH_BRAIDS, VOL_MAX_FLOAT);
+
+#ifdef LXR_DRUMS
+  master_mixer_r.gain(MASTER_MIX_CH_LXR, VOL_MAX_FLOAT);
+  master_mixer_l.gain(MASTER_MIX_CH_LXR, VOL_MAX_FLOAT);
+#endif
 
 
   master_mixer_r.gain(MASTER_MIX_CH_DELAY1, VOL_MAX_FLOAT);
@@ -4454,6 +4469,28 @@ FLASHMEM void learn_cc(byte inChannel, byte inNumber)
   print_custom_mappings();
 }
 
+#ifdef LXR_DRUMS
+// General MIDI drum notes on LXR_DRUMS_MIDI_CHANNEL to the 7 tracks
+// (not the sketch's first function: Arduino puts the generated prototypes
+// before that one, and they would be lost with LXR_DRUMS off)
+FLASHMEM void lxr_drums_note_on(uint8_t note, uint8_t velocity)
+{
+  int8_t track = -1;
+  switch (note)
+  {
+  case 35: case 36: track = LXR_TRACK_DRUM1; break;           // bass drum
+  case 41: case 43: case 45: track = LXR_TRACK_DRUM2; break;  // low toms
+  case 47: case 48: case 50: track = LXR_TRACK_DRUM3; break;  // high toms
+  case 37: case 38: case 39: case 40: track = LXR_TRACK_SNARE; break;  // rim, snare, clap
+  case 49: case 51: case 52: case 55: case 57: case 59: track = LXR_TRACK_CYMBAL; break;
+  case 42: case 44: track = LXR_TRACK_HIHAT_CLOSED; break;    // closed, pedal
+  case 46: track = LXR_TRACK_HIHAT_OPEN; break;
+  }
+  if (track >= 0 && velocity > 0)
+    lxr_drums.noteOn(track, velocity);
+}
+#endif
+
 FLASHMEM void handleNoteOnInput(byte inChannel, byte inNumber, byte inVelocity, byte device) {
   // play note
   handleNoteOn(inChannel, inNumber, inVelocity, device);
@@ -4497,6 +4534,11 @@ FLASHMEM void handleNoteOn(byte inChannel, byte inNumber, byte inVelocity, byte 
       braids_envelope[braids_slot]->noteOn();
       braids_osc.note_buffer[braids_slot] = inNumber;
     }
+
+#ifdef LXR_DRUMS
+    if (inChannel == LXR_DRUMS_MIDI_CHANNEL)
+      lxr_drums_note_on(inNumber, inVelocity);
+#endif
 
 
     //all "external" MIDI Devices
