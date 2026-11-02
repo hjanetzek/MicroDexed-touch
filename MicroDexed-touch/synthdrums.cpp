@@ -6,10 +6,36 @@
 #include "synthdrums.h"
 #include "dexed_sd.h"
 #include <synth_lxr.h>
+#include <Audio.h>
+#include "template_mixer.hpp"
 
 extern AudioSynthLXR lxr_drums;
 
 uint8_t synthdrums_note_track = LXR_TRACK_DRUM1;
+uint8_t synthdrums_reverb_send = 0;
+uint8_t synthdrums_delay_send[2] = { 0, 0 };
+
+extern AudioMixer<REVERB_MIX_CH_MAX> reverb_mixer_r;
+extern AudioMixer<REVERB_MIX_CH_MAX> reverb_mixer_l;
+extern AudioMixer<DELAY_MIX_CH_MAX>* global_delay_in_mixer[2];
+extern AudioAnalyzePeak reverb_return_peak_l;
+
+// the curves of TRIO and ANALOG; the delay's input is mono: half of each side
+FLASHMEM void synthdrums_update_sends(void)
+{
+  const float reverb = mapfloat(synthdrums_reverb_send, 0, 100, 0.0, 1.0);
+  reverb_mixer_r.gain(REVERB_MIX_CH_LXR, reverb);
+  reverb_mixer_l.gain(REVERB_MIX_CH_LXR, reverb);
+#if DELAY_MIX_CH_MAX > LXR_DELAY_SLOT + 1
+  for (uint8_t d = 0; d < 2; d++) {
+    if (!global_delay_in_mixer[d])
+      continue;
+    const float delay = mapfloat(synthdrums_delay_send[d], 0, 100, 0.0, 0.9) / 2;
+    global_delay_in_mixer[d]->gain(LXR_DELAY_SLOT, delay);
+    global_delay_in_mixer[d]->gain(LXR_DELAY_SLOT + 1, delay);
+  }
+#endif
+}
 extern void handleNoteOn(byte inChannel, byte inNumber, byte inVelocity, byte device);
 
 // a parameter of a voice page by its sub page's category and its name
@@ -107,9 +133,18 @@ FLASHMEM void synthdrums_command(const char* args, char* reply, size_t size)
     snprintf(reply, size, "morph=%d", synthdrums_morph_slot);
   } else if (strcmp(args, "morph") == 0)
     snprintf(reply, size, "morph=%d", synthdrums_morph_slot);
+  else if (sscanf(args, "sends %u %u %u", &a, &b, &c) == 3) {  // reverb, delay 1, delay 2 (0..100)
+    synthdrums_reverb_send = min(a, 100u);
+    synthdrums_delay_send[0] = min(b, 100u);
+    synthdrums_delay_send[1] = min(c, 100u);
+    synthdrums_update_sends();
+    snprintf(reply, size, "ok");
+  } else if (strcmp(args, "sends") == 0)  // and the reverb return's peak since the last read (0..100)
+    snprintf(reply, size, "reverb=%u delay1=%u delay2=%u revpeak=%d", synthdrums_reverb_send,
+             synthdrums_delay_send[0], synthdrums_delay_send[1], (int)(reverb_return_peak_l.read() * 100));
   else if (strcmp(args, "notevoice") == 0)
     snprintf(reply, size, "notevoice=%u", synthdrums_note_track);
   else
-    snprintf(reply, size, "error: drums [get P|set P V|cc C V|name [NAME]|save N|load N|engine S [E]|voice T 0-2 V|saveslot N|loadslot N|slotname N|savesnd PATH|loadsnd PATH|midi CH NOTE VEL|notevoice [T]|morph [SLOT]|morphed P]");
+    snprintf(reply, size, "error: drums [get P|set P V|cc C V|name [NAME]|save N|load N|engine S [E]|voice T 0-2 V|saveslot N|loadslot N|slotname N|savesnd PATH|loadsnd PATH|midi CH NOTE VEL|notevoice [T]|morph [SLOT]|morphed P|sends [R D1 D2]]");
 }
 #endif

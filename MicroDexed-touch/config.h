@@ -1319,6 +1319,9 @@ enum reverb_mixer_ports
  REVERB_MIX_CH_AMB,
  REVERB_MIX_CH_TRIO,         
     REVERB_MIX_CH_ANALOG,       
+#ifdef LXR_DRUMS
+  REVERB_MIX_CH_LXR,
+#endif
   REVERB_MIX_CH_MAX,
 };
 
@@ -1430,6 +1433,7 @@ extern uint8_t selected_category_count;
 
 #define TRIO_DELAY_SLOT   30
 #define ANALOG_DELAY_SLOT 31
+#define LXR_DELAY_SLOT    32  // and 33: the synthesized drums' left and right
 
 #define NUM_TRIO   8
 #define NUM_ANALOG 8
