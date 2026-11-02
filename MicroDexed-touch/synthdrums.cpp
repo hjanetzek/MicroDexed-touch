@@ -9,6 +9,9 @@
 
 extern AudioSynthLXR lxr_drums;
 
+uint8_t synthdrums_note_track = LXR_TRACK_DRUM1;
+extern void handleNoteOn(byte inChannel, byte inNumber, byte inVelocity, byte device);
+
 // a parameter of a voice page by its sub page's category and its name
 // (the LXR's names: Veloc EG Attack / Decay / Dcy Clsd / Dcy Open, Voice Panning)
 FLASHMEM static uint16_t find_param(uint8_t page, const char* category, const char* name)
@@ -90,7 +93,15 @@ FLASHMEM void synthdrums_command(const char* args, char* reply, size_t size)
     snprintf(reply, size, "%s", save_sd_synthdrums_snd(path) ? "ok" : "error");
   else if (sscanf(args, "loadsnd %63s", path) == 1)
     snprintf(reply, size, "%s", load_sd_synthdrums_snd(path) ? "ok" : "error");
+  else if (sscanf(args, "midi %u %u %u", &a, &b, &c) == 3) {  // a note-on as from MIDI: channel, note, velocity
+    handleNoteOn(a, b, c, 0);
+    snprintf(reply, size, "ok");
+  } else if (sscanf(args, "notevoice %u", &a) == 1) {
+    synthdrums_note_track = min(a, (unsigned)(LXR_ENGINE_TRACKS - 1));
+    snprintf(reply, size, "notevoice=%u", synthdrums_note_track);
+  } else if (strcmp(args, "notevoice") == 0)
+    snprintf(reply, size, "notevoice=%u", synthdrums_note_track);
   else
-    snprintf(reply, size, "error: drums [get P|set P V|cc C V|name [NAME]|save N|load N|engine S [E]|voice T 0-2 V|saveslot N|loadslot N|slotname N|savesnd PATH|loadsnd PATH]");
+    snprintf(reply, size, "error: drums [get P|set P V|cc C V|name [NAME]|save N|load N|engine S [E]|voice T 0-2 V|saveslot N|loadslot N|slotname N|savesnd PATH|loadsnd PATH|midi CH NOTE VEL|notevoice [T]]");
 }
 #endif

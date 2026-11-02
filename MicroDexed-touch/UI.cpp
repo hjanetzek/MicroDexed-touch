@@ -1102,6 +1102,10 @@ FLASHMEM void sub_song_print_instruments(uint16_t front, uint16_t back)
         display.print(F("TRI"));
         else if (seq.instrument[x] == MDT_INST_ANALOG)
         display.print(F("ANA"));
+#ifdef LXR_DRUMS
+        else if (seq.instrument[x] == MDT_INST_SYNTHDRUMS)
+        display.print(F("SYN"));
+#endif
 
       
       // else if (seq.instrument[x] > 5 && seq.instrument[x] < 16)
@@ -1116,7 +1120,8 @@ FLASHMEM void sub_song_print_instruments(uint16_t front, uint16_t back)
 else if (seq.instrument[x] > 5 && seq.instrument[x] < 16)
       {
         display.setCursor(6 * CHAR_width_small + (4 * CHAR_width_small) * x, CHAR_height_small * 5);
-        if (seq.instrument[x] == MDT_INST_TRIO || seq.instrument[x] == MDT_INST_ANALOG)
+        if (seq.instrument[x] == MDT_INST_TRIO || seq.instrument[x] == MDT_INST_ANALOG
+            || seq.instrument[x] == MDT_INST_LAST_INTERNAL)
         {
           // TRIO / ANALOG are single-line instruments → "INS" on the
           // track-type line, 3-letter name on the instrument line.
@@ -1181,7 +1186,8 @@ else if (seq.instrument[x] > 5 && seq.instrument[x] < 16)
         display.print(F("SLC"));
     }
 
-     if (seq.instrument[x] == MDT_INST_TRIO || seq.instrument[x] == MDT_INST_ANALOG)
+     if (seq.instrument[x] == MDT_INST_TRIO || seq.instrument[x] == MDT_INST_ANALOG
+         || seq.instrument[x] == MDT_INST_LAST_INTERNAL)
       {
         display.setCursor(6 * CHAR_width_small + (4 * CHAR_width_small) * x, CHAR_height_small * 5);
         
@@ -13621,9 +13627,9 @@ FLASHMEM void UI_func_song(uint8_t param)
           //     seq.instrument[seq.selected_track] = 16;
           // }
 
-        // Preserve 6 (MSP1), 7 (MSP2), 8 (TRIO), 9 (ANALOG).
-        // Snap the never-populated ghost slots 10..15 to USB1 (16).
-        if (seq.instrument[seq.selected_track] > MDT_INST_ANALOG &&
+        // Preserve 6 (MSP1), 7 (MSP2), 8 (TRIO), 9 (ANALOG), 10 (synthesized drums).
+        // Snap the never-populated ghost slots up to 15 to USB1 (16).
+        if (seq.instrument[seq.selected_track] > MDT_INST_LAST_INTERNAL &&
             seq.instrument[seq.selected_track] < 16)
           seq.instrument[seq.selected_track] = 16;
 
@@ -13732,10 +13738,10 @@ FLASHMEM void UI_func_song(uint8_t param)
           //     seq.instrument[seq.selected_track] = 5 + NUM_MULTISAMPLES;
           // }
 
-                  // 16 → 9(ANALOG) → 8(TRIO) → 7(MSP2) → 6(MSP1) → 5(Braids) → ...
-        if (seq.instrument[seq.selected_track] > MDT_INST_ANALOG &&
+                  // 16 → 10 (synthesized drums) → 9(ANALOG) → 8(TRIO) → 7(MSP2) → 6(MSP1) → 5(Braids) → ...
+        if (seq.instrument[seq.selected_track] > MDT_INST_LAST_INTERNAL &&
             seq.instrument[seq.selected_track] < 16)
-          seq.instrument[seq.selected_track] = MDT_INST_ANALOG;
+          seq.instrument[seq.selected_track] = MDT_INST_LAST_INTERNAL;
 
         }
         else if (seq.tracktype_or_instrument_assign == 1 && seq.loop_edit_step == 0)

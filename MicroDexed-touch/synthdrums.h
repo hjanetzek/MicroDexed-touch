@@ -23,6 +23,10 @@ void synthdrums_page_select(uint8_t voice, uint8_t sub);  // redraws the page if
 void synthdrums_page_refresh(void);                       // values changed elsewhere
 bool synthdrums_page_open(void);
 
+// the track (voice) instrument MDT_INST_SYNTHDRUMS plays chromatically
+// (LXR_SYNTH_MIDI_CHANNEL); saved with the kit in the performance
+extern uint8_t synthdrums_note_track;
+
 // a voice's pan, amp attack or decay (the hi-hats: closed / open decay), for the
 // APC's per-sample faders; value 0..127. false: no such parameter
 enum { SYNTHDRUMS_PAN, SYNTHDRUMS_ATTACK, SYNTHDRUMS_DECAY };

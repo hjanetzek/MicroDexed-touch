@@ -15,6 +15,7 @@
 #ifdef LXR_DRUMS
 #include <synth_lxr.h>
 #include "dexed_sd.h"
+#include "synthdrums.h"
 
 extern AudioSynthLXR lxr_drums;
 
@@ -227,6 +228,18 @@ FLASHMEM static void sd_build_page(void)
       ui.addCustomEditor(lxr_engine_param_name(param, LXR_NAME_LONG), min, max, (void*)(uintptr_t)param,
                          sd_param_get, sd_param_set, sd_param_render);
     }
+    // the voice the instrument "SYN" (sequencer, MIDI channel 14) plays
+    ui.printLn("Instrument");
+    ui.addEditor("NOTE VOICE", 0, LXR_ENGINE_TRACKS - 1,
+      [](Editor* e) -> int16_t { return synthdrums_note_track; },
+      [](Editor* e, int16_t value) { synthdrums_note_track = value; },
+      [](Editor* e, bool refresh) {
+        prepare_multi_options(e, refresh);
+        char field[12];
+        snprintf(field, sizeof field, "[%u %-5.5s]", synthdrums_note_track + 1,
+                 synthdrums_note_track == LXR_ENGINE_TRACKS - 1 ? "OPEN" : "");
+        display.print(field);
+      });
     return;
   }
 
