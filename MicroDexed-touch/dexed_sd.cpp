@@ -3194,6 +3194,125 @@ data_json["transpose"]  = trio_osc.transpose;
   return true;
 }
 
+#ifdef LXR_DRUMS
+#include <synth_lxr.h>
+extern AudioSynthLXR lxr_drums;
+
+char synthdrums_kit_name[9] = "Initkit";
+
+// a performance without synthdrums.json gets the init kit
+FLASHMEM bool load_sd_synthdrums_json(uint8_t number)
+{
+  if (sd_card_internal <= 0) return false;
+
+  number = constrain(number, PERFORMANCE_NUM_MIN, PERFORMANCE_NUM_MAX);
+  snprintf(filename, sizeof(filename), "/%s/%d/synthdrums.json", PERFORMANCE_CONFIG_PATH, number);
+
+  const uint16_t size = lxr_engine_kit_size();
+  uint8_t params[size];
+  bool found = false;
+
+  AudioNoInterrupts();
+  if (SD.exists(filename)) {
+    json = SD.open(filename);
+    if (json) {
+      auto& data_json = g_json_doc; data_json.clear();
+      if (!deserializeJson(data_json, json)) {
+        JsonArray kit = data_json["kit"];
+        for (uint16_t i = 0; i < size; i++)
+          params[i] = i < kit.size() ? (uint8_t)kit[i] : 0;
+        strncpy(synthdrums_kit_name, data_json["name"] | "", sizeof(synthdrums_kit_name) - 1);
+        synthdrums_kit_name[sizeof(synthdrums_kit_name) - 1] = '\0';
+        found = true;
+      }
+      json.close();
+    }
+  }
+  AudioInterrupts();
+
+  if (found)
+    lxr_drums.loadKit(params, size);
+  else {
+    lxr_drums.loadInitKit();
+    strcpy(synthdrums_kit_name, "Initkit");
+  }
+  return found;
+}
+
+FLASHMEM bool save_sd_synthdrums_json(uint8_t number)
+{
+  if (sd_card_internal <= 0) return false;
+
+  number = constrain(number, PERFORMANCE_NUM_MIN, PERFORMANCE_NUM_MAX);
+  snprintf(filename, sizeof(filename), "/%s/%d/synthdrums.json", PERFORMANCE_CONFIG_PATH, number);
+
+  const uint16_t size = lxr_engine_kit_size();
+  uint8_t params[size];
+  lxr_engine_get_kit(params, size);
+
+  if (!check_performance_directory(number)) return false;
+  AudioNoInterrupts();
+  SD.remove(filename);
+  json = SD.open(filename, FILE_WRITE);
+  if (!json) { AudioInterrupts(); return false; }
+
+  auto& data_json = g_json_doc; data_json.clear();
+  data_json["name"] = synthdrums_kit_name;
+  JsonArray kit = data_json.createNestedArray("kit");  // the LXR's sound parameters (PAR_*)
+  for (uint16_t i = 0; i < size; i++)
+    kit.add(params[i]);
+  serializeJson(data_json, json);
+  json.close();
+  AudioInterrupts();
+  return true;
+}
+
+// an LXR kit file: 8 byte name, then the sound parameters (shorter files:
+// the rest 0, as the LXR reads them)
+FLASHMEM bool load_sd_synthdrums_snd(const char* path)
+{
+  if (sd_card_internal <= 0) return false;
+
+  const uint16_t size = lxr_engine_kit_size();
+  uint8_t params[size];
+  char name[9] = { 0 };
+
+  AudioNoInterrupts();
+  File file = SD.open(path);
+  if (!file) { AudioInterrupts(); return false; }
+  const bool ok = file.read(name, 8) == 8;
+  int n = ok ? file.read(params, size) : 0;
+  file.close();
+  AudioInterrupts();
+  if (!ok || n < 0) return false;
+
+  memset(params + n, 0, size - n);
+  lxr_drums.loadKit(params, size);
+  strcpy(synthdrums_kit_name, name);
+  return true;
+}
+
+FLASHMEM bool save_sd_synthdrums_snd(const char* path)
+{
+  if (sd_card_internal <= 0) return false;
+
+  const uint16_t size = lxr_engine_kit_size();
+  uint8_t params[size];
+  lxr_engine_get_kit(params, size);
+  char name[8] = { 0 };  // not terminated if 8 characters long
+  memcpy(name, synthdrums_kit_name, strnlen(synthdrums_kit_name, sizeof(name)));
+
+  AudioNoInterrupts();
+  SD.remove(path);
+  File file = SD.open(path, FILE_WRITE);
+  if (!file) { AudioInterrupts(); return false; }
+  const bool ok = file.write((const uint8_t*)name, 8) == 8 && file.write(params, size) == size;
+  file.close();
+  AudioInterrupts();
+  return ok;
+}
+#endif
+
 FLASHMEM bool load_sd_analog_json(uint8_t number)
 {
   if (number < 0) return false;
@@ -4422,6 +4541,9 @@ FLASHMEM bool save_sd_performance_json(uint8_t number)
 
 save_sd_trio_json(number);
 save_sd_analog_json(number);
+#ifdef LXR_DRUMS
+  save_sd_synthdrums_json(number);
+#endif
 
   save_sd_seq_sub_vel_json(number);
   save_sd_seq_sub_patterns_json(number);
@@ -5007,6 +5129,9 @@ if (bitRead(perf_load_options, perf_analog)) load_sd_analog_json(number);
   }
 
   load_sd_drummappings_json(number);
+#ifdef LXR_DRUMS
+  load_sd_synthdrums_json(number);
+#endif
 
 #if defined COMPILE_FOR_PSRAM
   if (bitRead(perf_load_options, perf_samples))

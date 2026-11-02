@@ -5595,6 +5595,16 @@ FLASHMEM void handleControlChange(byte inChannel, byte inCtrl, byte inValue)
       }
     }
 
+#ifdef LXR_DRUMS
+    // the synthesized drums' channel: their sound parameters, as the LXR's
+    // MIDI implementation (CC n: parameter n-1, NRPN n: parameter 128+n)
+    if (inChannel == LXR_DRUMS_MIDI_CHANNEL)
+    {
+      lxr_drums.midiCC(inCtrl, inValue);
+      return;
+    }
+#endif
+
     // MDT internal CC
     if (inCtrl >= 20 && inCtrl <= 31)
     {
