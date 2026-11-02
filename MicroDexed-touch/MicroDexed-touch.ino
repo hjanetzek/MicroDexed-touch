@@ -607,6 +607,8 @@ const AudioConnection patchCord[] = {
 #ifdef LXR_DRUMS
          {lxr_drums, 0, master_mixer_l, MASTER_MIX_CH_LXR},
          {lxr_drums, 1, master_mixer_r, MASTER_MIX_CH_LXR},
+         {lxr_drums, 0, reverb_mixer_l, REVERB_MIX_CH_LXR},
+         {lxr_drums, 1, reverb_mixer_r, REVERB_MIX_CH_LXR},
 #endif
          {drum_mixer_r, 0, drum_mixer_peak_r, 0},
          {drum_mixer_l, 0, drum_mixer_peak_l, 0},
@@ -870,6 +872,12 @@ FLASHMEM void create_audio_dexed_chain(uint8_t instance_id)
 #ifdef GRANULAR
     dynamicConnections.emplace_back(new AudioConnection(granular_filter_l, 0, *global_delay_in_mixer[0], 18));
     dynamicConnections.emplace_back(new AudioConnection(granular_filter_r, 0, *global_delay_in_mixer[1], 18));
+#endif
+#if defined(LXR_DRUMS) && DELAY_MIX_CH_MAX > LXR_DELAY_SLOT + 1
+    for (uint8_t d = 0; d < 2; d++) {
+      dynamicConnections.emplace_back(new AudioConnection(lxr_drums, 0, *global_delay_in_mixer[d], LXR_DELAY_SLOT));
+      dynamicConnections.emplace_back(new AudioConnection(lxr_drums, 1, *global_delay_in_mixer[d], LXR_DELAY_SLOT + 1));
+    }
 #endif
   }
 
@@ -2137,6 +2145,7 @@ create_audio_ambient_garden_chain();
 #ifdef LXR_DRUMS
   master_mixer_r.gain(MASTER_MIX_CH_LXR, VOL_MAX_FLOAT);
   master_mixer_l.gain(MASTER_MIX_CH_LXR, VOL_MAX_FLOAT);
+  synthdrums_update_sends();
 #endif
 
 

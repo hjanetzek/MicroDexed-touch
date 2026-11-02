@@ -27,6 +27,12 @@ bool synthdrums_page_open(void);
 // (LXR_SYNTH_MIDI_CHANNEL); saved with the kit in the performance
 extern uint8_t synthdrums_note_track;
 
+// the reverb and delay 1/2 sends of all voices (0..100), saved with the kit
+// in the performance; synthdrums_update_sends() sets the mixers
+extern uint8_t synthdrums_reverb_send;
+extern uint8_t synthdrums_delay_send[2];
+void synthdrums_update_sends(void);
+
 // a voice's pan, amp attack or decay (the hi-hats: closed / open decay), for the
 // APC's per-sample faders; value 0..127. false: no such parameter
 enum { SYNTHDRUMS_PAN, SYNTHDRUMS_ATTACK, SYNTHDRUMS_DECAY };

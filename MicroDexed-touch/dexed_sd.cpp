@@ -3233,6 +3233,9 @@ FLASHMEM bool load_sd_synthdrums_json(uint8_t number)
           engines[i] = engine[i];
         synthdrums_note_track = min((uint8_t)(data_json["note_voice"] | 0), (uint8_t)(LXR_ENGINE_TRACKS - 1));
         morph_slot = data_json["morph_kit"] | -1;
+        synthdrums_reverb_send = min((uint8_t)(data_json["reverb"] | 0), (uint8_t)100);
+        synthdrums_delay_send[0] = min((uint8_t)(data_json["delay1"] | 0), (uint8_t)100);
+        synthdrums_delay_send[1] = min((uint8_t)(data_json["delay2"] | 0), (uint8_t)100);
         morph = data_json["morph"] | 0;
         strncpy(synthdrums_kit_name, data_json["name"] | "", sizeof(synthdrums_kit_name) - 1);
         synthdrums_kit_name[sizeof(synthdrums_kit_name) - 1] = '\0';
@@ -3249,7 +3252,9 @@ FLASHMEM bool load_sd_synthdrums_json(uint8_t number)
     lxr_drums.loadInitKit();
     strcpy(synthdrums_kit_name, "Initkit");
     synthdrums_note_track = LXR_TRACK_DRUM1;
+    synthdrums_reverb_send = synthdrums_delay_send[0] = synthdrums_delay_send[1] = 0;
   }
+  synthdrums_update_sends();
   load_sd_synthdrums_morph_slot(morph_slot);
   lxr_drums.setParameter(LXR_ENGINE_PAR_MORPH, morph);
   return found;
@@ -3282,6 +3287,9 @@ FLASHMEM bool save_sd_synthdrums_json(uint8_t number)
   data_json["note_voice"] = synthdrums_note_track;  // the voice instrument 10 plays (0..6)
   data_json["morph_kit"] = synthdrums_morph_slot;  // the morph kit's slot (/SYNTHKITS), -1: none
   data_json["morph"] = lxr_drums.getParameter(LXR_ENGINE_PAR_MORPH);  // the morph amount, 0..255
+  data_json["reverb"] = synthdrums_reverb_send;  // the sends, 0..100
+  data_json["delay1"] = synthdrums_delay_send[0];
+  data_json["delay2"] = synthdrums_delay_send[1];
   JsonArray engine = data_json.createNestedArray("engines");  // 0 drum, 1 snare, 2 cymbal, 3 hi-hat
   for (uint8_t i = 0; i < LXR_ENGINE_SLOTS; i++)
     engine.add(engines[i]);

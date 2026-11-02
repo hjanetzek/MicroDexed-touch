@@ -252,6 +252,12 @@ FLASHMEM static void sd_build_page(void)
       ui.addCustomEditor(lxr_engine_param_name(param, LXR_NAME_LONG), min, max, (void*)(uintptr_t)param,
                          sd_param_get, sd_param_set, sd_param_render);
     }
+    // the sends of all voices to MDT's reverb and delays
+    ui.printLn("Sends");
+    auto send_set = [](Editor* e, int16_t value) { *(uint8_t*)e->value = value; synthdrums_update_sends(); };
+    ui.addEditor("REVERB", 0, 100, &synthdrums_reverb_send, NULL, send_set);
+    ui.addEditor("DELAY 1", 0, 100, &synthdrums_delay_send[0], NULL, send_set);
+    ui.addEditor("DELAY 2", 0, 100, &synthdrums_delay_send[1], NULL, send_set);
     // the voice the instrument "SYN" (sequencer, MIDI channel 14) plays
     ui.printLn("Instrument");
     ui.addEditor("NOTE VOICE", 0, LXR_ENGINE_TRACKS - 1,
