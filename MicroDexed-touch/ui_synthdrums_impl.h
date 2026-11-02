@@ -216,7 +216,31 @@ FLASHMEM static void sd_build_page(void)
   if (sd_half == 2) {
     // the settings of all voices (not in kits), under their LXR categories
     ui.setCursor(1, 2);
-    const char* category = "";
+    // kit morph: the kit's sound moves towards the morph kit (a kit slot)
+    // with the morph amount (the first global)
+    ui.printLn("Morph");
+    ui.addEditor("", -1, SYNTHDRUMS_KIT_SLOTS - 1,
+      [](Editor* e) -> int16_t { return synthdrums_morph_slot; },
+      [](Editor* e, int16_t value) {
+        // empty slots are skipped
+        const int8_t dir = value > synthdrums_morph_slot ? 1 : -1;
+        while (value >= 0 && value < SYNTHDRUMS_KIT_SLOTS && !load_sd_synthdrums_morph_slot(value))
+          value += dir;
+        if (value < 0 || value >= SYNTHDRUMS_KIT_SLOTS)
+          load_sd_synthdrums_morph_slot(-1);
+      },
+      [](Editor* e, bool refresh) {
+        prepare_multi_options(e, refresh);
+        char field[16];
+        if (synthdrums_morph_slot < 0)
+          snprintf(field, sizeof field, "[-- %-8.8s]", "NONE");
+        else
+          snprintf(field, sizeof field, "[%02d %-8.8s]", synthdrums_morph_slot, synthdrums_morph_name);
+        display.print(field);
+        display.setTextColor(COLOR_SYSTEXT, COLOR_BACKGROUND);
+        display.print(F(" MORPH KIT"));  // the field is wider than the label column
+      });
+    const char* category = lxr_engine_param_name(lxr_engine_globals[0], LXR_NAME_CATEGORY);
     for (uint8_t i = 0; i < LXR_ENGINE_GLOBALS; i++) {
       const uint16_t param = lxr_engine_globals[i];
       if (strcmp(category, lxr_engine_param_name(param, LXR_NAME_CATEGORY)) != 0) {

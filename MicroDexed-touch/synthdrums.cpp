@@ -50,6 +50,7 @@ FLASHMEM bool synthdrums_edit_voice(uint8_t track, uint8_t what, uint8_t value)
 FLASHMEM void synthdrums_command(const char* args, char* reply, size_t size)
 {
   unsigned a, b, c;
+  int slot;
   char path[64];
   while (*args == ' ')
     args++;
@@ -99,9 +100,16 @@ FLASHMEM void synthdrums_command(const char* args, char* reply, size_t size)
   } else if (sscanf(args, "notevoice %u", &a) == 1) {
     synthdrums_note_track = min(a, (unsigned)(LXR_ENGINE_TRACKS - 1));
     snprintf(reply, size, "notevoice=%u", synthdrums_note_track);
-  } else if (strcmp(args, "notevoice") == 0)
+  } else if (sscanf(args, "morphed %u", &a) == 1)  // the value the voice has (kit morph)
+    snprintf(reply, size, "morphed=%u", lxr_engine_get_morphed_parameter(a));
+  else if (sscanf(args, "morph %d", &slot) == 1) {  // the morph kit: a kit slot, -1 none
+    load_sd_synthdrums_morph_slot(slot);
+    snprintf(reply, size, "morph=%d", synthdrums_morph_slot);
+  } else if (strcmp(args, "morph") == 0)
+    snprintf(reply, size, "morph=%d", synthdrums_morph_slot);
+  else if (strcmp(args, "notevoice") == 0)
     snprintf(reply, size, "notevoice=%u", synthdrums_note_track);
   else
-    snprintf(reply, size, "error: drums [get P|set P V|cc C V|name [NAME]|save N|load N|engine S [E]|voice T 0-2 V|saveslot N|loadslot N|slotname N|savesnd PATH|loadsnd PATH|midi CH NOTE VEL|notevoice [T]]");
+    snprintf(reply, size, "error: drums [get P|set P V|cc C V|name [NAME]|save N|load N|engine S [E]|voice T 0-2 V|saveslot N|loadslot N|slotname N|savesnd PATH|loadsnd PATH|midi CH NOTE VEL|notevoice [T]|morph [SLOT]|morphed P]");
 }
 #endif

@@ -116,6 +116,10 @@ bool save_sd_synthdrums_snd(const char* path);
 bool find_sd_synthdrums_slot(uint8_t slot, char* path, size_t size);
 bool get_sd_synthdrums_slot_name(uint8_t slot, char* name);  // name: 9 bytes
 bool load_sd_synthdrums_slot(uint8_t slot);
+// the morph kit: a kit slot, -1 none (saved with the performance)
+extern int16_t synthdrums_morph_slot;
+extern char synthdrums_morph_name[9];
+bool load_sd_synthdrums_morph_slot(int16_t slot);
 bool save_sd_synthdrums_slot(uint8_t slot);
 #endif
 bool load_sd_analog_json(uint8_t number);
