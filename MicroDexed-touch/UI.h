@@ -193,6 +193,7 @@ void drawVoiceNameButton();
 void reset_live_modifiers();
 void reset_live_modifier(uint8_t step);
 const bool isCustomSample(const uint8_t index);
+const bool isSynthDrum(const uint8_t index);
 void print_empty_spaces(uint8_t spaces, bool clear_background);
 void print_voice_select_default_help();
 void draw_volmeters_mixer();

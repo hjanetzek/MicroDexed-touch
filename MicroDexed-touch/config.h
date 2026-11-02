@@ -203,8 +203,17 @@ extern bool esp_draw;
 #define NUM_CUSTOM_SAMPLES 20
 #define NUM_STATIC_PITCHED_SAMPLES 6
 
+// SYNTHESIZED DRUMS (LXR_DRUMS): the 7 tracks of the drum engine as entries
+// of drum_config, after the samples (before the empty last entry)
+#ifdef LXR_DRUMS
+#define NUM_SYNTH_DRUMS 7
+#else
+#define NUM_SYNTH_DRUMS 0
+#endif
+
 // NUMBER OF SAMPLES IN DRUMSET
-#define NUM_DRUMSET_CONFIG 71 + NUM_CUSTOM_SAMPLES
+#define NUM_DRUMSET_CONFIG 71 + NUM_CUSTOM_SAMPLES + NUM_SYNTH_DRUMS
+#define SYNTH_DRUMS_FIRST (71 + NUM_CUSTOM_SAMPLES - 1)  // drum_config index of the first synthesized drum
 
 // SEQUENCER
 #define NUM_SEQ_PATTERN 32
