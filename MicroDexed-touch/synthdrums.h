@@ -8,7 +8,8 @@
 #include <Arduino.h>
 
 // "" (the triggers per track), "get PARAM", "set PARAM VALUE",
-// "cc CC VALUE", "name [NAME]", "save PERF", "load PERF", "saveslot N",
+// "cc CC VALUE", "engine SLOT [ENGINE]", "voice TRACK WHAT VALUE",
+// "name [NAME]", "save PERF", "load PERF", "saveslot N",
 // "loadslot N", "slotname N", "savesnd PATH", "loadsnd PATH"
 void synthdrums_command(const char* args, char* reply, size_t size);
 

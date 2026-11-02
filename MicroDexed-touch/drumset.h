@@ -2367,14 +2367,15 @@ drum_config_t drum_config[NUM_DRUMSET_CONFIG] =
   },
 
 #ifdef LXR_DRUMS
-  // synthesized drums (LXR_DRUMS): played by the drum engine, no sample data
+  // synthesized drums (LXR_DRUMS): the drum engine's 6 voice slots (their
+  // engines can change) and slot 6's second trigger; no sample data
   {
     DRUM_BASS,
     MIDI_C8 + 0,
-    "Synth BD",
+    "Synth 1",
     "",
     nullptr,
-    "B",
+    "1",
     0,
     1,
     100,
@@ -2397,10 +2398,10 @@ drum_config_t drum_config[NUM_DRUMSET_CONFIG] =
   {
     DRUM_LOWTOM,
     MIDI_C8 + 1,
-    "Synth Tom 1",
+    "Synth 2",
     "",
     nullptr,
-    "T",
+    "2",
     0,
     1,
     100,
@@ -2423,10 +2424,10 @@ drum_config_t drum_config[NUM_DRUMSET_CONFIG] =
   {
     DRUM_HIGHTOM,
     MIDI_C8 + 2,
-    "Synth Tom 2",
+    "Synth 3",
     "",
     nullptr,
-    "t",
+    "3",
     0,
     1,
     100,
@@ -2449,10 +2450,10 @@ drum_config_t drum_config[NUM_DRUMSET_CONFIG] =
   {
     DRUM_SNARE,
     MIDI_C8 + 3,
-    "Synth Snare",
+    "Synth 4",
     "",
     nullptr,
-    "S",
+    "4",
     0,
     1,
     100,
@@ -2475,10 +2476,10 @@ drum_config_t drum_config[NUM_DRUMSET_CONFIG] =
   {
     DRUM_CRASH,
     MIDI_C8 + 4,
-    "Synth Cymbal",
+    "Synth 5",
     "",
     nullptr,
-    "C",
+    "5",
     0,
     1,
     100,
@@ -2501,10 +2502,10 @@ drum_config_t drum_config[NUM_DRUMSET_CONFIG] =
   {
     DRUM_HIHAT,
     MIDI_C8 + 5,
-    "Synth HH cl",
+    "Synth 6",
     "",
     nullptr,
-    "H",
+    "6",
     0,
     1,
     100,
@@ -2527,10 +2528,10 @@ drum_config_t drum_config[NUM_DRUMSET_CONFIG] =
   {
     DRUM_HIHAT,
     MIDI_C8 + 6,
-    "Synth HH op",
+    "Synth 6 B",
     "",
     nullptr,
-    "O",
+    "7",
     0,
     1,
     100,
