@@ -19,7 +19,7 @@
 extern AudioSynthLXR lxr_drums;
 
 static uint8_t sd_voice = 0;  // the LXR's voice page: 0..5, 6 the open hi-hat
-static uint8_t sd_half = 0;   // sub pages 0..3 or 4..7
+static uint8_t sd_half = 0;   // sub pages 0..3 or 4..7, 2: the global settings
 static uint8_t sd_sub = 0;    // the sub page controllers edit (its half is shown)
 static uint8_t sd_slot = 0;   // the kit slot shown, loaded or saved last
 static char sd_slot_name[9];  // its kit name, "" if empty
@@ -179,12 +179,17 @@ FLASHMEM static void sd_build_page(void)
       display.print(field);
     });
   ui.setCursor(36, 1);
-  ui.addEditor("PAGE", 0, 1,
+  ui.addEditor("PAGE", 0, 2,
     [](Editor* e) -> int16_t { return sd_half; },
-    [](Editor* e, int16_t value) { sd_half = value; sd_sub = sd_half * 4 + sd_sub % 4; sd_build_page(); },
+    [](Editor* e, int16_t value) {
+      sd_half = value;
+      if (sd_half < 2)
+        sd_sub = sd_half * 4 + sd_sub % 4;
+      sd_build_page();
+    },
     [](Editor* e, bool refresh) {
       prepare_multi_options(e, refresh);
-      display.print(sd_half ? F("[TRN-MIX]") : F("[OSC-FM ]"));
+      display.print(sd_half == 2 ? F("[GLOBAL ]") : sd_half ? F("[TRN-MIX]") : F("[OSC-FM ]"));
     });
 
   // play the voice: turned or long push (enableButtonLongEditor)
@@ -206,6 +211,24 @@ FLASHMEM static void sd_build_page(void)
       prepare_multi_options(e, refresh);
       display.print(F("[ SAVE ]"));
     });
+
+  if (sd_half == 2) {
+    // the settings of all voices (not in kits), under their LXR categories
+    ui.setCursor(1, 2);
+    const char* category = "";
+    for (uint8_t i = 0; i < LXR_ENGINE_GLOBALS; i++) {
+      const uint16_t param = lxr_engine_globals[i];
+      if (strcmp(category, lxr_engine_param_name(param, LXR_NAME_CATEGORY)) != 0) {
+        category = lxr_engine_param_name(param, LXR_NAME_CATEGORY);
+        ui.printLn(category);
+      }
+      uint8_t min, max;
+      lxr_engine_param_range(param, &min, &max);
+      ui.addCustomEditor(lxr_engine_param_name(param, LXR_NAME_LONG), min, max, (void*)(uintptr_t)param,
+                         sd_param_get, sd_param_set, sd_param_render);
+    }
+    return;
+  }
 
   // 4 sub pages: left and right column, top and bottom
   const uint8_t sub = sd_half * 4;
