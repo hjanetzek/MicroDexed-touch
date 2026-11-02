@@ -49,7 +49,10 @@ FLASHMEM static int16_t sd_param_get(Editor* e)
 
 FLASHMEM static void sd_param_set(Editor* e, int16_t value)
 {
-  lxr_drums.setParameter((uint16_t)(uintptr_t)e->value, value);
+  const uint16_t param = (uint16_t)(uintptr_t)e->value;
+  lxr_drums.setParameter(param, value);
+  if (param == lxr_engine_fx_param(0))
+    sd_build_page();  // the FX type's parameters
 }
 
 FLASHMEM static void sd_label(Editor* e, bool refresh)
@@ -180,7 +183,7 @@ FLASHMEM static void sd_build_page(void)
       display.print(field);
     });
   ui.setCursor(36, 1);
-  ui.addEditor("PAGE", 0, 2,
+  ui.addEditor("PAGE", 0, 3,
     [](Editor* e) -> int16_t { return sd_half; },
     [](Editor* e, int16_t value) {
       sd_half = value;
@@ -190,7 +193,7 @@ FLASHMEM static void sd_build_page(void)
     },
     [](Editor* e, bool refresh) {
       prepare_multi_options(e, refresh);
-      display.print(sd_half == 2 ? F("[GLOBAL ]") : sd_half ? F("[TRN-MIX]") : F("[OSC-FM ]"));
+      display.print(sd_half == 3 ? F("[FX BUS ]") : sd_half == 2 ? F("[GLOBAL ]") : sd_half ? F("[TRN-MIX]") : F("[OSC-FM ]"));
     });
 
   // play the voice: turned or long push (enableButtonLongEditor)
@@ -212,6 +215,22 @@ FLASHMEM static void sd_build_page(void)
       prepare_multi_options(e, refresh);
       display.print(F("[ SAVE ]"));
     });
+
+  if (sd_half == 3) {
+    // the FX bus (the voices whose audio output is FX go through it)
+    ui.setCursor(1, 2);
+    ui.printLn("FX Bus");
+    for (uint8_t slot = 0; slot < 8; slot++) {
+      const uint16_t param = lxr_engine_fx_param(slot);
+      if (!param)
+        continue;
+      uint8_t min, max;
+      lxr_engine_param_range(param, &min, &max);
+      ui.addCustomEditor(lxr_engine_param_name(param, LXR_NAME_LONG), min, max, (void*)(uintptr_t)param,
+                         sd_param_get, sd_param_set, sd_param_render);
+    }
+    return;
+  }
 
   if (sd_half == 2) {
     // the settings of all voices (not in kits), under their LXR categories
