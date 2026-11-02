@@ -468,6 +468,11 @@ const bool isCustomSample(const uint8_t index) {
   return ((index >= NUM_STATIC_PITCHED_SAMPLES) && (index < NUM_STATIC_PITCHED_SAMPLES + NUM_CUSTOM_SAMPLES));
 }
 
+// a synthesized drum (LXR_DRUMS): drum_config entry without sample data
+const bool isSynthDrum(const uint8_t index) {
+  return NUM_SYNTH_DRUMS > 0 && index >= SYNTH_DRUMS_FIRST && index < SYNTH_DRUMS_FIRST + NUM_SYNTH_DRUMS;
+}
+
 PROGMEM const char cc_names[MAX_CC_DEST][13] = {
     "Volume      ",
     "Panorama    ",

@@ -2248,6 +2248,8 @@ create_audio_ambient_garden_chain();
 
   // load drums
   for (int i = NUM_STATIC_PITCHED_SAMPLES + NUM_CUSTOM_SAMPLES; i < NUM_DRUMSET_CONFIG; i++) {
+    if (isSynthDrum(i))
+      continue;
     char temp_name[36];
     strcpy(temp_name, "/DRUMS/");
     strcat(temp_name, drum_config[i].filename);
@@ -4796,8 +4798,23 @@ FLASHMEM void handleNoteOn(byte inChannel, byte inNumber, byte inVelocity, byte 
 #ifdef COMPILE_FOR_SDCARD
           char temp_name[26];
 #endif
+#ifdef LXR_DRUMS
+          // synthesized drums: the drum engine, with the sample's volume (or
+          // the step's volume override); no sample voice
+          if (isSynthDrum(d))
+          {
+            uint8_t vol = drum_config[d].vol_max;
+            if (g_drum_fx_override_cmd == MDT_FX_VOL)
+              vol = min(g_drum_fx_override_val, mdt_fx_param_max[MDT_FX_VOL]);
+            g_drum_fx_override_cmd = MDT_FX_NONE;
+            g_drum_fx_override_val = 0;
+            const uint8_t velocity = constrain(inVelocity * vol / 100, 1, 127);
+            if (inVelocity > 0)
+              lxr_drums.noteOn(d - SYNTH_DRUMS_FIRST, velocity);
+          }
+#endif
           const uint8_t sample_voice_group = drum_config[d].voice_group;
-          uint8_t slot = drum_get_slot(drum_config[d].drum_class, sample_voice_group);
+          uint8_t slot = isSynthDrum(d) ? 99 : drum_get_slot(drum_config[d].drum_class, sample_voice_group);
 
           if (slot != 99)
           {
