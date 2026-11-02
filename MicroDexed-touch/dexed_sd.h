@@ -102,6 +102,15 @@ bool save_sd_seq_fx_val_json(uint8_t number);
 
 bool load_sd_trio_json(uint8_t number);
 bool save_sd_trio_json(uint8_t number);
+#ifdef LXR_DRUMS
+// the synthesized drums' kit: with the performance (synthdrums.json), and as
+// LXR kit files (.snd: 8 byte name, the sound parameters)
+extern char synthdrums_kit_name[9];
+bool load_sd_synthdrums_json(uint8_t number);
+bool save_sd_synthdrums_json(uint8_t number);
+bool load_sd_synthdrums_snd(const char* path);
+bool save_sd_synthdrums_snd(const char* path);
+#endif
 bool load_sd_analog_json(uint8_t number);
 bool save_sd_analog_json(uint8_t number);
 
