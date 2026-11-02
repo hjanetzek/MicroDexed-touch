@@ -110,6 +110,13 @@ bool load_sd_synthdrums_json(uint8_t number);
 bool save_sd_synthdrums_json(uint8_t number);
 bool load_sd_synthdrums_snd(const char* path);
 bool save_sd_synthdrums_snd(const char* path);
+// kit slots 0..99: /SYNTHKITS/NN-NAME.snd, named as the LXR names its kits
+// (NN, then up to 5 characters of the kit name), so LXR kits can be copied in
+#define SYNTHDRUMS_KIT_SLOTS 100
+bool find_sd_synthdrums_slot(uint8_t slot, char* path, size_t size);
+bool get_sd_synthdrums_slot_name(uint8_t slot, char* name);  // name: 9 bytes
+bool load_sd_synthdrums_slot(uint8_t slot);
+bool save_sd_synthdrums_slot(uint8_t slot);
 #endif
 bool load_sd_analog_json(uint8_t number);
 bool save_sd_analog_json(uint8_t number);

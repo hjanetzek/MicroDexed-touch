@@ -34,11 +34,21 @@ FLASHMEM void synthdrums_command(const char* args, char* reply, size_t size)
     snprintf(reply, size, "%s", save_sd_synthdrums_json(a) ? "ok" : "error");
   else if (sscanf(args, "load %u", &a) == 1)
     snprintf(reply, size, "%s", load_sd_synthdrums_json(a) ? "ok" : "init kit");
-  else if (sscanf(args, "savesnd %63s", path) == 1)
+  else if (sscanf(args, "saveslot %u", &a) == 1)
+    snprintf(reply, size, "%s", save_sd_synthdrums_slot(a) ? "ok" : "error");
+  else if (sscanf(args, "loadslot %u", &a) == 1)
+    snprintf(reply, size, "%s", load_sd_synthdrums_slot(a) ? "ok" : "error");
+  else if (sscanf(args, "slotname %u", &a) == 1) {
+    char name[9];
+    snprintf(reply, size, "%s", get_sd_synthdrums_slot_name(a, name) ? name : "-");
+  } else if (sscanf(args, "name %8s", path) == 1) {
+    snprintf(synthdrums_kit_name, sizeof(synthdrums_kit_name), "%s", path);
+    snprintf(reply, size, "%s", synthdrums_kit_name);
+  } else if (sscanf(args, "savesnd %63s", path) == 1)
     snprintf(reply, size, "%s", save_sd_synthdrums_snd(path) ? "ok" : "error");
   else if (sscanf(args, "loadsnd %63s", path) == 1)
     snprintf(reply, size, "%s", load_sd_synthdrums_snd(path) ? "ok" : "error");
   else
-    snprintf(reply, size, "error: drums [get P|set P V|cc C V|name|save N|load N|savesnd PATH|loadsnd PATH]");
+    snprintf(reply, size, "error: drums [get P|set P V|cc C V|name [NAME]|save N|load N|saveslot N|loadslot N|slotname N|savesnd PATH|loadsnd PATH]");
 }
 #endif

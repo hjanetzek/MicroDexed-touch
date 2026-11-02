@@ -414,6 +414,8 @@ void UI_func_test_mute(uint8_t param);
 void UI_func_test_psram(uint8_t param);
 void UI_func_favorites(uint8_t param);
 void UI_func_startup_page(uint8_t param);
+void UI_func_synth_drums(uint8_t param);
+void UI_func_save_synth_kit(uint8_t param);
 void UI_func_sysex_send_bank(uint8_t param);
 void UI_func_startup_performance(uint8_t param);
 void UI_func_sysex_send_voice(uint8_t param);
@@ -458,6 +460,15 @@ elapsedMillis back_from_volume;
 PROGMEM const char accepted_chars[] = " _ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-abcdefghijklmnopqrstuvwxyz";
 
 int temp_int;
+
+boolean COND_synth_drums() // the synthesized drums' page: with LXR_DRUMS
+{
+#ifdef LXR_DRUMS
+  return true;
+#else
+  return false;
+#endif
+}
 
 boolean COND_hide() // hide a menu element
 {
@@ -618,82 +629,84 @@ LCDML_add(12, LCDML_0, 5, "Granular Synth", UI_func_granular);
 LCDML_add(13, LCDML_0, 6, "Analog Synths", UI_func_analog_synths);          // MOVED from Extras/Test
 LCDML_add(14, LCDML_0, 7, "MultiSamplePlayer", UI_func_MultiSamplePlay);
 LCDML_add(15, LCDML_0, 8, "Drums", UI_func_drums);
-LCDML_add(16, LCDML_0, 9, "NoiseMaker", UI_func_noisemaker);
-LCDML_add(17, LCDML_0, 10, "Master Effects", NULL);
-LCDML_add(18, LCDML_0_10, 1, "Delay+Reverb", UI_func_master_effects);
-LCDML_add(19, LCDML_0_10, 2, "SideChain Comp.", UI_func_sidechain);
-LCDML_add(20, LCDML_0_10, 3, "Multiband Comp.", UI_func_multiband_dynamics);
-LCDML_add(21, LCDML_0, 11, "Sequencer", NULL);
-LCDML_add(22, LCDML_0_11, 1, "Song", UI_func_song);
-LCDML_add(23, LCDML_0_11, 2, "Pattern Editor", UI_func_mdtracker_pattern_editor);   // replaces old editor
+LCDML_addAdvanced(16, LCDML_0, 9, COND_synth_drums, "Synth Drums", UI_func_synth_drums, 0, _LCDML_TYPE_default);
+LCDML_addAdvanced(17, LCDML_0, 10, COND_hide, "Save Synth Kit", UI_func_save_synth_kit, 0, _LCDML_TYPE_default);
+LCDML_add(18, LCDML_0, 11, "NoiseMaker", UI_func_noisemaker);
+LCDML_add(19, LCDML_0, 12, "Master Effects", NULL);
+LCDML_add(20, LCDML_0_12, 1, "Delay+Reverb", UI_func_master_effects);
+LCDML_add(21, LCDML_0_12, 2, "SideChain Comp.", UI_func_sidechain);
+LCDML_add(22, LCDML_0_12, 3, "Multiband Comp.", UI_func_multiband_dynamics);
+LCDML_add(23, LCDML_0, 13, "Sequencer", NULL);
+LCDML_add(24, LCDML_0_13, 1, "Song", UI_func_song);
+LCDML_add(25, LCDML_0_13, 2, "Pattern Editor", UI_func_mdtracker_pattern_editor);   // replaces old editor
 // 2024-DEC-19: "Vel./Chrd Edit" removed - UI_func_seq_vel_editor no longer exposed
-LCDML_add(24, LCDML_0_11, 3, "Live Sequencer", UI_func_livesequencer);
-LCDML_add(25, LCDML_0_11, 4, "Live Seq. Editor", UI_func_liveseq_graphic);
-LCDML_add(26, LCDML_0_11, 5, "Arpeggio", UI_func_arpeggio);
-LCDML_add(27, LCDML_0_11, 6, "Mute Matrix", UI_func_seq_mute_matrix);
+LCDML_add(26, LCDML_0_13, 3, "Live Sequencer", UI_func_livesequencer);
+LCDML_add(27, LCDML_0_13, 4, "Live Seq. Editor", UI_func_liveseq_graphic);
+LCDML_add(28, LCDML_0_13, 5, "Arpeggio", UI_func_arpeggio);
+LCDML_add(29, LCDML_0_13, 6, "Mute Matrix", UI_func_seq_mute_matrix);
 // 2024-DEC-19: "PatternEditor(NEW)" removed - MDTracker now sits at "Pattern Editor" above
-LCDML_add(28, LCDML_0_11, 7, "Probabilities", UI_func_seq_probabilities);
-LCDML_add(29, LCDML_0_11, 8, "Smart Filter", UI_func_smart_filter);
-LCDML_add(30, LCDML_0_11, 9, "Clear ALL", UI_func_clear_all);
-LCDML_add(31, LCDML_0_11, 10, "Clear Song", UI_func_clear_song);
-LCDML_add(32, LCDML_0_11, 11, "Clear Chains", UI_func_clear_song_chains);
-LCDML_add(33, LCDML_0_11, 12, "Clear Patterns", UI_func_clear_patterns);
-LCDML_add(34, LCDML_0_11, 13, "Settings", UI_func_seq_settings);
-LCDML_add(35, LCDML_0_11, 14, "Samp. Voice Alloc.", UI_func_voice_group_config);
-LCDML_add(36, LCDML_0, 12, "Mixer", UI_func_mixer);
-LCDML_add(37, LCDML_0, 13, "Slice Editor", UI_func_slice_editor);
-LCDML_add(38, LCDML_0, 14, "Audio/SMP Record", UI_func_recorder);
-LCDML_add(39, LCDML_0, 15, "SMF/MIDI Player", UI_func_midiplayer);
-LCDML_add(40, LCDML_0, 16, "Load/Save", NULL);
-LCDML_add(41, LCDML_0_16, 1, "Load Perf.", UI_func_load_performance);
-LCDML_add(42, LCDML_0_16, 2, "Save Perf.", UI_func_save_performance);
-LCDML_add(43, LCDML_0_16, 3, "Name Perf.", UI_func_set_performance_name);
-LCDML_add(44, LCDML_0_16, 4, "Name Voice", UI_func_set_voice_name);
-LCDML_add(45, LCDML_0_16, 5, "Name Multisample", UI_func_set_multisample_name);
-LCDML_add(46, LCDML_0_16, 6, "Name Braids", UI_func_set_braids_name);
-LCDML_add(47, LCDML_0_16, 7, "MIDI", NULL);
-LCDML_add(48, LCDML_0_16_7, 1, "MIDI Recv Bank", UI_func_sysex_receive_bank);
-LCDML_add(49, LCDML_0_16_7, 2, "MIDI Send Bank", UI_func_sysex_send_bank);
-LCDML_add(50, LCDML_0_16_7, 3, "MIDI Send Voice", UI_func_sysex_send_voice);
-LCDML_add(51, LCDML_0, 17, "File Manager", UI_func_file_manager);
-LCDML_add(52, LCDML_0, 18, "System", NULL);
-LCDML_add(53, LCDML_0_18, 1, "Stereo/Mono", UI_func_stereo_mono);
-LCDML_add(54, LCDML_0_18, 2, "MIDI channels", UI_func_midi_channels);
-LCDML_add(55, LCDML_0_18, 3, "MIDI Soft THRU", UI_func_midi_soft_thru);
-LCDML_add(56, LCDML_0_18, 4, "MIDI Mapping", UI_func_custom_mappings);
-LCDML_add(57, LCDML_0_18, 5, "Favorites", UI_func_favorites);
-LCDML_add(58, LCDML_0_18, 6, "Startup Perform.", UI_func_startup_performance);
-LCDML_add(59, LCDML_0_18, 7, "Startup Page", UI_func_startup_page);
-LCDML_add(60, LCDML_0_18, 8, "Bluetooth", UI_func_bluetooth_devices);
-LCDML_add(61, LCDML_0_18, 9, "System Settings", UI_func_system_settings);
-LCDML_add(62, LCDML_0, 19, "Extras/Test", NULL);
-LCDML_add(63, LCDML_0_19, 1, "Ambient Garden", UI_func_ambient_garden);
+LCDML_add(30, LCDML_0_13, 7, "Probabilities", UI_func_seq_probabilities);
+LCDML_add(31, LCDML_0_13, 8, "Smart Filter", UI_func_smart_filter);
+LCDML_add(32, LCDML_0_13, 9, "Clear ALL", UI_func_clear_all);
+LCDML_add(33, LCDML_0_13, 10, "Clear Song", UI_func_clear_song);
+LCDML_add(34, LCDML_0_13, 11, "Clear Chains", UI_func_clear_song_chains);
+LCDML_add(35, LCDML_0_13, 12, "Clear Patterns", UI_func_clear_patterns);
+LCDML_add(36, LCDML_0_13, 13, "Settings", UI_func_seq_settings);
+LCDML_add(37, LCDML_0_13, 14, "Samp. Voice Alloc.", UI_func_voice_group_config);
+LCDML_add(38, LCDML_0, 14, "Mixer", UI_func_mixer);
+LCDML_add(39, LCDML_0, 15, "Slice Editor", UI_func_slice_editor);
+LCDML_add(40, LCDML_0, 16, "Audio/SMP Record", UI_func_recorder);
+LCDML_add(41, LCDML_0, 17, "SMF/MIDI Player", UI_func_midiplayer);
+LCDML_add(42, LCDML_0, 18, "Load/Save", NULL);
+LCDML_add(43, LCDML_0_18, 1, "Load Perf.", UI_func_load_performance);
+LCDML_add(44, LCDML_0_18, 2, "Save Perf.", UI_func_save_performance);
+LCDML_add(45, LCDML_0_18, 3, "Name Perf.", UI_func_set_performance_name);
+LCDML_add(46, LCDML_0_18, 4, "Name Voice", UI_func_set_voice_name);
+LCDML_add(47, LCDML_0_18, 5, "Name Multisample", UI_func_set_multisample_name);
+LCDML_add(48, LCDML_0_18, 6, "Name Braids", UI_func_set_braids_name);
+LCDML_add(49, LCDML_0_18, 7, "MIDI", NULL);
+LCDML_add(50, LCDML_0_18_7, 1, "MIDI Recv Bank", UI_func_sysex_receive_bank);
+LCDML_add(51, LCDML_0_18_7, 2, "MIDI Send Bank", UI_func_sysex_send_bank);
+LCDML_add(52, LCDML_0_18_7, 3, "MIDI Send Voice", UI_func_sysex_send_voice);
+LCDML_add(53, LCDML_0, 19, "File Manager", UI_func_file_manager);
+LCDML_add(54, LCDML_0, 20, "System", NULL);
+LCDML_add(55, LCDML_0_20, 1, "Stereo/Mono", UI_func_stereo_mono);
+LCDML_add(56, LCDML_0_20, 2, "MIDI channels", UI_func_midi_channels);
+LCDML_add(57, LCDML_0_20, 3, "MIDI Soft THRU", UI_func_midi_soft_thru);
+LCDML_add(58, LCDML_0_20, 4, "MIDI Mapping", UI_func_custom_mappings);
+LCDML_add(59, LCDML_0_20, 5, "Favorites", UI_func_favorites);
+LCDML_add(60, LCDML_0_20, 6, "Startup Perform.", UI_func_startup_performance);
+LCDML_add(61, LCDML_0_20, 7, "Startup Page", UI_func_startup_page);
+LCDML_add(62, LCDML_0_20, 8, "Bluetooth", UI_func_bluetooth_devices);
+LCDML_add(63, LCDML_0_20, 9, "System Settings", UI_func_system_settings);
+LCDML_add(64, LCDML_0, 21, "Extras/Test", NULL);
+LCDML_add(65, LCDML_0_21, 1, "Ambient Garden", UI_func_ambient_garden);
 // 2024-DEC-19: "Analog Synths" moved to main menu (position 6)
-LCDML_add(64, LCDML_0_19, 2, "Chord Arranger", UI_func_chord_arranger);
-LCDML_add(65, LCDML_0_19, 3, "Song Arranger", UI_func_song_arranger);
-LCDML_add(66, LCDML_0_19, 4, "Test Touchscreen", UI_func_test_touchscreen);
-LCDML_add(67, LCDML_0_19, 5, "Test Audio Mute", UI_func_test_mute);
-LCDML_add(68, LCDML_0_19, 6, "Test PSRAM", UI_func_test_psram);
+LCDML_add(66, LCDML_0_21, 2, "Chord Arranger", UI_func_chord_arranger);
+LCDML_add(67, LCDML_0_21, 3, "Song Arranger", UI_func_song_arranger);
+LCDML_add(68, LCDML_0_21, 4, "Test Touchscreen", UI_func_test_touchscreen);
+LCDML_add(69, LCDML_0_21, 5, "Test Audio Mute", UI_func_test_mute);
+LCDML_add(70, LCDML_0_21, 6, "Test PSRAM", UI_func_test_psram);
 
 #if defined MUSIKANDMORE
-LCDML_add(69, LCDML_0, 20, "MAM Functions", NULL);
-LCDML_add(70, LCDML_0_20, 1, "MIDI/CV Translate", UI_func_cv_page);
-LCDML_add(71, LCDML_0_20, 2, "I2C Encoder Setup", UI_func_encoder_address_setup);
-LCDML_add(72, LCDML_0_20, 3, "I2C Scanner", UI_func_i2c_scanner);
-LCDML_add(73, LCDML_0_20, 4, "MAM Information", UI_func_mam_info);
-LCDML_add(74, LCDML_0, 21, "Info", UI_func_information);
-LCDML_addAdvanced(75, LCDML_0, 22, COND_hide, "Volume",              UI_func_volume,             0, _LCDML_TYPE_default);
-LCDML_addAdvanced(76, LCDML_0, 23, COND_hide, "Screensaver",         mFunc_screensaver,          0, _LCDML_TYPE_default);
-LCDML_addAdvanced(77, LCDML_0, 24, COND_hide, "SD_NOT_FOUND",        UI_func_sd_content_not_found,0, _LCDML_TYPE_default);
-LCDML_addAdvanced(78, LCDML_0, 25, COND_hide, "DrumPatternEditor", UI_func_drum_pattern_editor, 0, _LCDML_TYPE_default);
-LCDML_addAdvanced(79, LCDML_0, 26, COND_hide, "MeloPatternEditor", UI_func_melodic_pattern_editor, 0, _LCDML_TYPE_default);
+LCDML_add(71, LCDML_0, 22, "MAM Functions", NULL);
+LCDML_add(72, LCDML_0_22, 1, "MIDI/CV Translate", UI_func_cv_page);
+LCDML_add(73, LCDML_0_22, 2, "I2C Encoder Setup", UI_func_encoder_address_setup);
+LCDML_add(74, LCDML_0_22, 3, "I2C Scanner", UI_func_i2c_scanner);
+LCDML_add(75, LCDML_0_22, 4, "MAM Information", UI_func_mam_info);
+LCDML_add(76, LCDML_0, 23, "Info", UI_func_information);
+LCDML_addAdvanced(77, LCDML_0, 24, COND_hide, "Volume",              UI_func_volume,             0, _LCDML_TYPE_default);
+LCDML_addAdvanced(78, LCDML_0, 25, COND_hide, "Screensaver",         mFunc_screensaver,          0, _LCDML_TYPE_default);
+LCDML_addAdvanced(79, LCDML_0, 26, COND_hide, "SD_NOT_FOUND",        UI_func_sd_content_not_found,0, _LCDML_TYPE_default);
+LCDML_addAdvanced(80, LCDML_0, 27, COND_hide, "DrumPatternEditor", UI_func_drum_pattern_editor, 0, _LCDML_TYPE_default);
+LCDML_addAdvanced(81, LCDML_0, 28, COND_hide, "MeloPatternEditor", UI_func_melodic_pattern_editor, 0, _LCDML_TYPE_default);
 #else
-LCDML_add(69, LCDML_0, 20, "Info", UI_func_information);
-LCDML_addAdvanced(70, LCDML_0, 21, COND_hide, "Volume",              UI_func_volume,             0, _LCDML_TYPE_default);
-LCDML_addAdvanced(71, LCDML_0, 22, COND_hide, "Screensaver",         mFunc_screensaver,          0, _LCDML_TYPE_default);
-LCDML_addAdvanced(72, LCDML_0, 23, COND_hide, "SD_NOT_FOUND",        UI_func_sd_content_not_found,0, _LCDML_TYPE_default);
-LCDML_addAdvanced(73, LCDML_0, 24, COND_hide, "DrumPatternEditor", UI_func_drum_pattern_editor, 0, _LCDML_TYPE_default);
-LCDML_addAdvanced(74, LCDML_0, 25, COND_hide, "MeloPatternEditor", UI_func_melodic_pattern_editor, 0, _LCDML_TYPE_default);
+LCDML_add(71, LCDML_0, 22, "Info", UI_func_information);
+LCDML_addAdvanced(72, LCDML_0, 23, COND_hide, "Volume",              UI_func_volume,             0, _LCDML_TYPE_default);
+LCDML_addAdvanced(73, LCDML_0, 24, COND_hide, "Screensaver",         mFunc_screensaver,          0, _LCDML_TYPE_default);
+LCDML_addAdvanced(74, LCDML_0, 25, COND_hide, "SD_NOT_FOUND",        UI_func_sd_content_not_found,0, _LCDML_TYPE_default);
+LCDML_addAdvanced(75, LCDML_0, 26, COND_hide, "DrumPatternEditor", UI_func_drum_pattern_editor, 0, _LCDML_TYPE_default);
+LCDML_addAdvanced(76, LCDML_0, 27, COND_hide, "MeloPatternEditor", UI_func_melodic_pattern_editor, 0, _LCDML_TYPE_default);
 #endif
 
 
@@ -29663,6 +29676,7 @@ FLASHMEM void UI_func_mam_info(uint8_t param)
 #endif
 
 #include "ambient_garden_impl.h"
+#include "ui_synthdrums_impl.h"
 
 bool ui_screensaver_running(void)
 {
