@@ -150,6 +150,7 @@ using namespace TeensyTimerTool;
 #include <synth_braids.h>
 #ifdef LXR_DRUMS
 #include <synth_lxr.h>
+#include "synthdrums.h"
 #endif
 #include "MultiBandCompressor.h" 
 #include "PitchSamplePlayer.h"
@@ -4540,6 +4541,9 @@ FLASHMEM void handleNoteOn(byte inChannel, byte inNumber, byte inVelocity, byte 
 #ifdef LXR_DRUMS
     if (inChannel == LXR_DRUMS_MIDI_CHANNEL)
       lxr_drums_note_on(inNumber, inVelocity);
+    // a synthesized drum voice played chromatically (instrument MDT_INST_SYNTHDRUMS)
+    if (inChannel == LXR_SYNTH_MIDI_CHANNEL && inVelocity > 0)
+      lxr_drums.noteOn(synthdrums_note_track, inVelocity, inNumber);
 #endif
 
 

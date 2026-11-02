@@ -197,6 +197,7 @@ extern bool esp_draw;
 #define DEFAULT_DRUM_MIDI_CHANNEL 10
 #ifdef LXR_DRUMS
 #define LXR_DRUMS_MIDI_CHANNEL 13	// synthesized drums, General MIDI drum notes (1-12 are taken)
+#define LXR_SYNTH_MIDI_CHANNEL 14	// a synthesized drum voice played chromatically
 #endif
 #define NUM_CUSTOM_MIDI_MAPPINGS 18 // Number of Custom Key, CC and Button Mappings
 
@@ -251,6 +252,14 @@ extern bool esp_draw;
 // saved performances remain stable if NUM_MULTISAMPLES ever changes.
 #define MDT_INST_TRIO   8
 #define MDT_INST_ANALOG 9
+// 10: a synthesized drum voice (LXR_DRUMS) played chromatically, on
+// LXR_SYNTH_MIDI_CHANNEL (the voice: synthdrums_note_track)
+#ifdef LXR_DRUMS
+#define MDT_INST_SYNTHDRUMS 10
+#define MDT_INST_LAST_INTERNAL MDT_INST_SYNTHDRUMS
+#else
+#define MDT_INST_LAST_INTERNAL MDT_INST_ANALOG
+#endif
 
 #define VIRT_KEYB_YPOS 166
 

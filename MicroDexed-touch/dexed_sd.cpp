@@ -3197,6 +3197,7 @@ data_json["transpose"]  = trio_osc.transpose;
 #ifdef LXR_DRUMS
 #include <synth_lxr.h>
 extern AudioSynthLXR lxr_drums;
+#include "synthdrums.h"
 
 char synthdrums_kit_name[9] = "Initkit";
 
@@ -3228,6 +3229,7 @@ FLASHMEM bool load_sd_synthdrums_json(uint8_t number)
         JsonArray engine = data_json["engines"];
         for (uint8_t i = 0; i < LXR_ENGINE_SLOTS && i < engine.size(); i++)
           engines[i] = engine[i];
+        synthdrums_note_track = min((uint8_t)(data_json["note_voice"] | 0), (uint8_t)(LXR_ENGINE_TRACKS - 1));
         strncpy(synthdrums_kit_name, data_json["name"] | "", sizeof(synthdrums_kit_name) - 1);
         synthdrums_kit_name[sizeof(synthdrums_kit_name) - 1] = '\0';
         found = true;
@@ -3242,6 +3244,7 @@ FLASHMEM bool load_sd_synthdrums_json(uint8_t number)
   else {
     lxr_drums.loadInitKit();
     strcpy(synthdrums_kit_name, "Initkit");
+    synthdrums_note_track = LXR_TRACK_DRUM1;
   }
   return found;
 }
@@ -3270,6 +3273,7 @@ FLASHMEM bool save_sd_synthdrums_json(uint8_t number)
   JsonArray kit = data_json.createNestedArray("kit");  // the LXR's sound parameters (PAR_*)
   for (uint16_t i = 0; i < size; i++)
     kit.add(params[i]);
+  data_json["note_voice"] = synthdrums_note_track;  // the voice instrument 10 plays (0..6)
   JsonArray engine = data_json.createNestedArray("engines");  // 0 drum, 1 snare, 2 cymbal, 3 hi-hat
   for (uint8_t i = 0; i < LXR_ENGINE_SLOTS; i++)
     engine.add(engines[i]);
