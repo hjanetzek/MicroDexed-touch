@@ -40,6 +40,10 @@
 #include "effect_gate.h"
 #include "template_mixer.hpp"
 #include "drumset.h"
+#ifdef LXR_DRUMS
+#include <synth_lxr.h>
+extern AudioSynthLXR lxr_drums;
+#endif
 #include "sequencer.h"
 #include "seq_ops.h"
 #include "ui_mdtracker.h"
@@ -771,6 +775,9 @@ FLASHMEM void update_seq_speed() {
   seq.tempo_ms = 60000000 / seq.bpm / 4;
 
   liveSeq.checkBpmChanged();
+#ifdef LXR_DRUMS
+  lxr_drums.setTempo(seq.bpm);  // the synthesized drums' LFO sync
+#endif
 
   if (seq.clock == 0) // INTERNAL TIMING
     seq.ticks_max = 7; //(0-7 = 8)
