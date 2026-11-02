@@ -3213,6 +3213,8 @@ FLASHMEM bool load_sd_synthdrums_json(uint8_t number)
   uint8_t params[size];
   uint8_t engines[LXR_ENGINE_SLOTS];
   bool found = false;
+  int16_t morph_slot = -1;
+  uint8_t morph = 0;
 
   AudioNoInterrupts();
   if (SD.exists(filename)) {
@@ -3230,6 +3232,8 @@ FLASHMEM bool load_sd_synthdrums_json(uint8_t number)
         for (uint8_t i = 0; i < LXR_ENGINE_SLOTS && i < engine.size(); i++)
           engines[i] = engine[i];
         synthdrums_note_track = min((uint8_t)(data_json["note_voice"] | 0), (uint8_t)(LXR_ENGINE_TRACKS - 1));
+        morph_slot = data_json["morph_kit"] | -1;
+        morph = data_json["morph"] | 0;
         strncpy(synthdrums_kit_name, data_json["name"] | "", sizeof(synthdrums_kit_name) - 1);
         synthdrums_kit_name[sizeof(synthdrums_kit_name) - 1] = '\0';
         found = true;
@@ -3246,6 +3250,8 @@ FLASHMEM bool load_sd_synthdrums_json(uint8_t number)
     strcpy(synthdrums_kit_name, "Initkit");
     synthdrums_note_track = LXR_TRACK_DRUM1;
   }
+  load_sd_synthdrums_morph_slot(morph_slot);
+  lxr_drums.setParameter(LXR_ENGINE_PAR_MORPH, morph);
   return found;
 }
 
@@ -3274,6 +3280,8 @@ FLASHMEM bool save_sd_synthdrums_json(uint8_t number)
   for (uint16_t i = 0; i < size; i++)
     kit.add(params[i]);
   data_json["note_voice"] = synthdrums_note_track;  // the voice instrument 10 plays (0..6)
+  data_json["morph_kit"] = synthdrums_morph_slot;  // the morph kit's slot (/SYNTHKITS), -1: none
+  data_json["morph"] = lxr_drums.getParameter(LXR_ENGINE_PAR_MORPH);  // the morph amount, 0..255
   JsonArray engine = data_json.createNestedArray("engines");  // 0 drum, 1 snare, 2 cymbal, 3 hi-hat
   for (uint8_t i = 0; i < LXR_ENGINE_SLOTS; i++)
     engine.add(engines[i]);
@@ -3286,14 +3294,13 @@ FLASHMEM bool save_sd_synthdrums_json(uint8_t number)
 // an LXR kit file: 8 byte name, the sound parameters (shorter files: the
 // rest 0, as the LXR reads them), then OpenElixir-02's engine block (without
 // one: the stock engines)
-FLASHMEM bool load_sd_synthdrums_snd(const char* path)
+static FLASHMEM bool read_sd_synthdrums_snd(const char* path, uint8_t* params, uint8_t* engines, char* name)
 {
   if (sd_card_internal <= 0) return false;
 
   const uint16_t size = lxr_engine_kit_size();
-  uint8_t params[size];
   uint8_t block[LXR_ENGINE_BLOCK_SIZE];
-  char name[9] = { 0 };
+  memset(name, 0, 9);
 
   AudioNoInterrupts();
   File file = SD.open(path);
@@ -3306,8 +3313,16 @@ FLASHMEM bool load_sd_synthdrums_snd(const char* path)
   if (!ok || n < 0) return false;
 
   memset(params + n, 0, size - n);
-  uint8_t engines[LXR_ENGINE_SLOTS];
   lxr_engine_decode_engines(block, blockSize > 0 ? blockSize : 0, engines);
+  return true;
+}
+
+FLASHMEM bool load_sd_synthdrums_snd(const char* path)
+{
+  const uint16_t size = lxr_engine_kit_size();
+  uint8_t params[size], engines[LXR_ENGINE_SLOTS];
+  char name[9];
+  if (!read_sd_synthdrums_snd(path, params, engines, name)) return false;
   lxr_drums.loadKit(params, size, engines);
   strcpy(synthdrums_kit_name, name);
   return true;
@@ -3384,6 +3399,24 @@ FLASHMEM bool load_sd_synthdrums_slot(uint8_t slot)
 {
   char path[48];
   return find_sd_synthdrums_slot(slot, path, sizeof(path)) && load_sd_synthdrums_snd(path);
+}
+
+int16_t synthdrums_morph_slot = -1;
+char synthdrums_morph_name[9] = "";
+
+// the morph kit from a kit slot; -1 or an empty slot: none
+FLASHMEM bool load_sd_synthdrums_morph_slot(int16_t slot)
+{
+  const uint16_t size = lxr_engine_kit_size();
+  uint8_t params[size], engines[LXR_ENGINE_SLOTS];
+  char path[48];
+  const bool ok = slot >= 0 && find_sd_synthdrums_slot(slot, path, sizeof(path))
+                  && read_sd_synthdrums_snd(path, params, engines, synthdrums_morph_name);
+  synthdrums_morph_slot = ok ? slot : -1;
+  if (!ok)
+    synthdrums_morph_name[0] = '\0';
+  lxr_drums.loadMorphKit(ok ? params : NULL, size, engines);
+  return ok;
 }
 
 // replaces the slot's file: NN-NAME.snd (the LXR's characters for the name)
