@@ -19,6 +19,7 @@ extern AudioSynthLXR lxr_drums;
 
 static uint8_t sd_voice = 0;  // the LXR's voice page: 0..5, 6 the open hi-hat
 static uint8_t sd_half = 0;   // sub pages 0..3 or 4..7
+static uint8_t sd_sub = 0;    // the sub page controllers edit (its half is shown)
 static uint8_t sd_slot = 0;   // the kit slot shown, loaded or saved last
 static char sd_slot_name[9];  // its kit name, "" if empty
 static bool sd_slot_read = false;
@@ -99,7 +100,8 @@ FLASHMEM static void sd_add_sub_page(uint8_t sub, uint8_t x, uint8_t y)
     return;
 
   ui.setCursor(x, y);
-  ui.printLn(lxr_engine_param_name(first, LXR_NAME_CATEGORY));
+  // the sub page controllers edit: white heading
+  ui.printLn(lxr_engine_param_name(first, LXR_NAME_CATEGORY), sub == sd_sub ? COLOR_SYSTEXT : RED);
   for (uint8_t slot = 0; slot < 8; slot++) {
     const uint16_t param = lxr_engine_page_param(sd_voice, sub, slot);
     if (!param)
@@ -160,7 +162,7 @@ FLASHMEM static void sd_build_page(void)
   ui.setCursor(18, 1);
   ui.addEditor("PAGE", 0, 1,
     [](Editor* e) -> int16_t { return sd_half; },
-    [](Editor* e, int16_t value) { sd_half = value; sd_build_page(); },
+    [](Editor* e, int16_t value) { sd_half = value; sd_sub = sd_half * 4 + sd_sub % 4; sd_build_page(); },
     [](Editor* e, bool refresh) {
       prepare_multi_options(e, refresh);
       display.print(sd_half ? F("[TRN-MIX]") : F("[OSC-FM ]"));
@@ -192,6 +194,32 @@ FLASHMEM static void sd_build_page(void)
   sd_add_sub_page(sub + 1, 27, 2);
   sd_add_sub_page(sub + 2, 1, 11);
   sd_add_sub_page(sub + 3, 27, 11);
+}
+
+uint8_t synthdrums_page_voice(void) { return sd_voice; }
+uint8_t synthdrums_page_sub(void) { return sd_sub; }
+uint8_t synthdrums_voice_track(uint8_t voice) { return voice < LXR_ENGINE_PAGES ? sd_voice_tracks[voice] : 0; }
+
+bool synthdrums_page_open(void)
+{
+  return LCDML.FUNC_getID() == LCDML.OTHER_getIDFromFunction(UI_func_synth_drums);
+}
+
+FLASHMEM void synthdrums_page_select(uint8_t voice, uint8_t sub)
+{
+  if (voice >= LXR_ENGINE_PAGES || sub >= LXR_ENGINE_SUB_PAGES || (voice == sd_voice && sub == sd_sub))
+    return;
+  sd_voice = voice;
+  sd_sub = sub;
+  sd_half = sub / 4;
+  if (synthdrums_page_open())
+    sd_build_page();
+}
+
+FLASHMEM void synthdrums_page_refresh(void)
+{
+  if (synthdrums_page_open())
+    ui.draw_editors(true);
 }
 
 FLASHMEM void UI_func_synth_drums(uint8_t param)

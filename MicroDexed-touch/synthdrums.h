@@ -12,4 +12,19 @@
 // "loadslot N", "slotname N", "savesnd PATH", "loadsnd PATH"
 void synthdrums_command(const char* args, char* reply, size_t size);
 
+// the Synth Drums page (ui_synthdrums_impl.h), for controllers: the voice
+// page shown (0..5, 6 the open hi-hat) and the sub page selected (0..7; the
+// screen shows its half), and the track a voice page plays
+uint8_t synthdrums_page_voice(void);
+uint8_t synthdrums_page_sub(void);
+uint8_t synthdrums_voice_track(uint8_t voice);
+void synthdrums_page_select(uint8_t voice, uint8_t sub);  // redraws the page if open
+void synthdrums_page_refresh(void);                       // values changed elsewhere
+bool synthdrums_page_open(void);
+
+// a voice's pan, amp attack or decay (the hi-hats: closed / open decay), for the
+// APC's per-sample faders; value 0..127. false: no such parameter
+enum { SYNTHDRUMS_PAN, SYNTHDRUMS_ATTACK, SYNTHDRUMS_DECAY };
+bool synthdrums_edit_voice(uint8_t track, uint8_t what, uint8_t value);
+
 #endif

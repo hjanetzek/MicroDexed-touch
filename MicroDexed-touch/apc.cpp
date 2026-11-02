@@ -1,6 +1,9 @@
 #if defined APC
 
 #include <Arduino.h>
+#ifdef LXR_DRUMS
+#include "synthdrums.h"
+#endif
 #include "apc.h"
 #include "config.h"
 #include "drums.h"
@@ -435,6 +438,17 @@ FLASHMEM void apc_fader_control(uint8_t in1, uint8_t in2)
           int8_t  scale_m99_99 = (int8_t)((((int32_t)in2 - 64) * 1571) / 1000) + 1;
           input_value = scale_0_100;
 
+#ifdef LXR_DRUMS
+          // synthesized drums: pan, attack and decay are the voice's own
+          // (the volume is the sample's: it scales the velocity)
+          if (isSynthDrum(activeSample)) {
+            const int what = apc_mixmod == APC_EDIT_PAN ? SYNTHDRUMS_PAN
+                           : apc_mixmod == APC_EDIT_P8_ENVATT ? SYNTHDRUMS_ATTACK
+                           : apc_mixmod == APC_EDIT_M8_ENVDEC ? SYNTHDRUMS_DECAY : -1;
+            if (what >= 0 && synthdrums_edit_voice(activeSample - SYNTH_DRUMS_FIRST, what, in2))
+              continue;
+          }
+#endif
           switch (apc_mixmod) {
             case APC_EDIT_VOLUME:
               drum_config[activeSample].vol_max = scale_0_100;
