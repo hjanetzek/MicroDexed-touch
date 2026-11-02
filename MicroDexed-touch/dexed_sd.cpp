@@ -3210,6 +3210,7 @@ FLASHMEM bool load_sd_synthdrums_json(uint8_t number)
 
   const uint16_t size = lxr_engine_kit_size();
   uint8_t params[size];
+  uint8_t engines[LXR_ENGINE_SLOTS];
   bool found = false;
 
   AudioNoInterrupts();
@@ -3221,6 +3222,12 @@ FLASHMEM bool load_sd_synthdrums_json(uint8_t number)
         JsonArray kit = data_json["kit"];
         for (uint16_t i = 0; i < size; i++)
           params[i] = i < kit.size() ? (uint8_t)kit[i] : 0;
+        // the engine of each slot (without: the stock engines)
+        uint8_t block[LXR_ENGINE_BLOCK_SIZE];
+        lxr_engine_decode_engines(block, 0, engines);
+        JsonArray engine = data_json["engines"];
+        for (uint8_t i = 0; i < LXR_ENGINE_SLOTS && i < engine.size(); i++)
+          engines[i] = engine[i];
         strncpy(synthdrums_kit_name, data_json["name"] | "", sizeof(synthdrums_kit_name) - 1);
         synthdrums_kit_name[sizeof(synthdrums_kit_name) - 1] = '\0';
         found = true;
@@ -3231,7 +3238,7 @@ FLASHMEM bool load_sd_synthdrums_json(uint8_t number)
   AudioInterrupts();
 
   if (found)
-    lxr_drums.loadKit(params, size);
+    lxr_drums.loadKit(params, size, engines);
   else {
     lxr_drums.loadInitKit();
     strcpy(synthdrums_kit_name, "Initkit");
@@ -3249,6 +3256,8 @@ FLASHMEM bool save_sd_synthdrums_json(uint8_t number)
   const uint16_t size = lxr_engine_kit_size();
   uint8_t params[size];
   lxr_engine_get_kit(params, size);
+  uint8_t engines[LXR_ENGINE_SLOTS];
+  lxr_engine_get_engines(engines);
 
   if (!check_performance_directory(number)) return false;
   AudioNoInterrupts();
@@ -3261,20 +3270,25 @@ FLASHMEM bool save_sd_synthdrums_json(uint8_t number)
   JsonArray kit = data_json.createNestedArray("kit");  // the LXR's sound parameters (PAR_*)
   for (uint16_t i = 0; i < size; i++)
     kit.add(params[i]);
+  JsonArray engine = data_json.createNestedArray("engines");  // 0 drum, 1 snare, 2 cymbal, 3 hi-hat
+  for (uint8_t i = 0; i < LXR_ENGINE_SLOTS; i++)
+    engine.add(engines[i]);
   serializeJson(data_json, json);
   json.close();
   AudioInterrupts();
   return true;
 }
 
-// an LXR kit file: 8 byte name, then the sound parameters (shorter files:
-// the rest 0, as the LXR reads them)
+// an LXR kit file: 8 byte name, the sound parameters (shorter files: the
+// rest 0, as the LXR reads them), then OpenElixir-02's engine block (without
+// one: the stock engines)
 FLASHMEM bool load_sd_synthdrums_snd(const char* path)
 {
   if (sd_card_internal <= 0) return false;
 
   const uint16_t size = lxr_engine_kit_size();
   uint8_t params[size];
+  uint8_t block[LXR_ENGINE_BLOCK_SIZE];
   char name[9] = { 0 };
 
   AudioNoInterrupts();
@@ -3282,12 +3296,15 @@ FLASHMEM bool load_sd_synthdrums_snd(const char* path)
   if (!file) { AudioInterrupts(); return false; }
   const bool ok = file.read(name, 8) == 8;
   int n = ok ? file.read(params, size) : 0;
+  int blockSize = n == size ? file.read(block, sizeof(block)) : 0;
   file.close();
   AudioInterrupts();
   if (!ok || n < 0) return false;
 
   memset(params + n, 0, size - n);
-  lxr_drums.loadKit(params, size);
+  uint8_t engines[LXR_ENGINE_SLOTS];
+  lxr_engine_decode_engines(block, blockSize > 0 ? blockSize : 0, engines);
+  lxr_drums.loadKit(params, size, engines);
   strcpy(synthdrums_kit_name, name);
   return true;
 }
@@ -3299,6 +3316,9 @@ FLASHMEM bool save_sd_synthdrums_snd(const char* path)
   const uint16_t size = lxr_engine_kit_size();
   uint8_t params[size];
   lxr_engine_get_kit(params, size);
+  uint8_t engines[LXR_ENGINE_SLOTS], block[LXR_ENGINE_BLOCK_SIZE];
+  lxr_engine_get_engines(engines);
+  const uint8_t blockSize = lxr_engine_encode_engines(engines, block);
   char name[8] = { 0 };  // not terminated if 8 characters long
   memcpy(name, synthdrums_kit_name, strnlen(synthdrums_kit_name, sizeof(name)));
 
@@ -3306,7 +3326,8 @@ FLASHMEM bool save_sd_synthdrums_snd(const char* path)
   SD.remove(path);
   File file = SD.open(path, FILE_WRITE);
   if (!file) { AudioInterrupts(); return false; }
-  const bool ok = file.write((const uint8_t*)name, 8) == 8 && file.write(params, size) == size;
+  const bool ok = file.write((const uint8_t*)name, 8) == 8 && file.write(params, size) == size
+                  && file.write(block, blockSize) == blockSize;
   file.close();
   AudioInterrupts();
   return ok;

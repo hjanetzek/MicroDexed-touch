@@ -69,6 +69,11 @@ FLASHMEM void synthdrums_command(const char* args, char* reply, size_t size)
     snprintf(reply, size, "%s", save_sd_synthdrums_json(a) ? "ok" : "error");
   else if (sscanf(args, "load %u", &a) == 1)
     snprintf(reply, size, "%s", load_sd_synthdrums_json(a) ? "ok" : "init kit");
+  else if (sscanf(args, "engine %u %u", &a, &b) == 2) {  // slot, engine
+    lxr_drums.setEngine(a, b);
+    snprintf(reply, size, "engine=%s", lxr_engine_engine_name(lxr_drums.getEngine(a)));
+  } else if (sscanf(args, "engine %u", &a) == 1)
+    snprintf(reply, size, "engine=%s", lxr_engine_engine_name(lxr_drums.getEngine(a)));
   else if (sscanf(args, "voice %u %u %u", &a, &b, &c) == 3)  // track, pan/attack/decay, value
     snprintf(reply, size, "%s", synthdrums_edit_voice(a, b, c) ? "ok" : "error");
   else if (sscanf(args, "saveslot %u", &a) == 1)
@@ -86,6 +91,6 @@ FLASHMEM void synthdrums_command(const char* args, char* reply, size_t size)
   else if (sscanf(args, "loadsnd %63s", path) == 1)
     snprintf(reply, size, "%s", load_sd_synthdrums_snd(path) ? "ok" : "error");
   else
-    snprintf(reply, size, "error: drums [get P|set P V|cc C V|name [NAME]|save N|load N|voice T 0-2 V|saveslot N|loadslot N|slotname N|savesnd PATH|loadsnd PATH]");
+    snprintf(reply, size, "error: drums [get P|set P V|cc C V|name [NAME]|save N|load N|engine S [E]|voice T 0-2 V|saveslot N|loadslot N|slotname N|savesnd PATH|loadsnd PATH]");
 }
 #endif

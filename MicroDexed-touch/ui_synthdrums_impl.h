@@ -2,9 +2,10 @@
    MicroDexed-touch: the synthesized drums' page (LXR_DRUMS, the LXR V2 drum
    voices, third-party/Synth_LXR). Included by UI.cpp (UI and Editor).
 
-   A voice (BD, Tom 1, Tom 2, Snare, Cymbal, closed and open hi-hat) at a
-   time, laid out as the LXR's voice pages: 8 sub pages (oscillator, amp
-   EG, modulation, FM / noise, transient, filter, LFO, mix), 4 of them on
+   A voice at a time (slots 1..6, each running a drum, snare, cymbal or
+   hi-hat engine, ENGINE; 7: slot 6's second trigger, the open hi-hat),
+   laid out as the LXR's voice pages of its engine: 8 sub pages (oscillator,
+   amp EG, modulation, FM / noise, transient, filter, LFO, mix), 4 of them on
    screen. Long push: play the voice. Kits: the slots in /SYNTHKITS (load
    by turning KIT, SAVE opens UI_func_save_synth_kit: slot and name).
 */
@@ -31,9 +32,6 @@ FLASHMEM static void sd_read_slot_name(void)
   sd_slot_read = true;
 }
 
-static const char* const sd_voice_names[LXR_ENGINE_PAGES] = {
-  "BD", "TOM 1", "TOM 2", "SNARE", "CYMBAL", "HH CL", "HH OP"
-};
 // the track each voice page plays (the open hi-hat page: the open hi-hat)
 static const uint8_t sd_voice_tracks[LXR_ENGINE_PAGES] = {
   LXR_TRACK_DRUM1, LXR_TRACK_DRUM2, LXR_TRACK_DRUM3, LXR_TRACK_SNARE,
@@ -79,8 +77,11 @@ FLASHMEM static void sd_param_render(Editor* e, bool refresh)
       break;
 
     case LXR_KIND_SIGNED:
-      sd_label(e, refresh);
-      print_small_scaled_bar(e->x, e->y, value - 63, -63, 64, e->select_id, 1, NULL);
+      {
+        const int16_t center = lxr_engine_param_center(param);
+        sd_label(e, refresh);
+        print_small_scaled_bar(e->x, e->y, value - center, -center, 127 - center, e->select_id, 1, NULL);
+      }
       break;
 
     default:
@@ -111,6 +112,12 @@ FLASHMEM static void sd_add_sub_page(uint8_t sub, uint8_t x, uint8_t y)
     ui.addCustomEditor(lxr_engine_param_name(param, LXR_NAME_LONG), min, max, (void*)(uintptr_t)param,
                        sd_param_get, sd_param_set, sd_param_render);
   }
+}
+
+// the slot a voice page edits (7: slot 6)
+static uint8_t sd_slot_of_voice(void)
+{
+  return sd_voice < LXR_ENGINE_SLOTS ? sd_voice : LXR_ENGINE_SLOTS - 1;
 }
 
 FLASHMEM static void sd_build_page(void)
@@ -148,7 +155,8 @@ FLASHMEM static void sd_build_page(void)
       display.print(field);
     });
 
-  // the voice and the half of its sub pages: the page is rebuilt
+  // the voice, its slot's engine and the half of its sub pages: the page is
+  // rebuilt
   ui.setCursor(1, 1);
   ui.addEditor("VOICE", 0, LXR_ENGINE_PAGES - 1,
     [](Editor* e) -> int16_t { return sd_voice; },
@@ -156,10 +164,21 @@ FLASHMEM static void sd_build_page(void)
     [](Editor* e, bool refresh) {
       prepare_multi_options(e, refresh);
       char field[12];
-      snprintf(field, sizeof field, "[%-6.6s]", sd_voice_names[sd_voice]);
+      snprintf(field, sizeof field, "[%u %-5.5s]", sd_voice + 1,
+               sd_voice == LXR_ENGINE_PAGES - 1 ? "OPEN" : "");  // 7: slot 6's second trigger
       display.print(field);
     });
   ui.setCursor(18, 1);
+  ui.addEditor("ENGINE", 0, LXR_ENGINE_ENGINES - 1,
+    [](Editor* e) -> int16_t { return lxr_drums.getEngine(sd_slot_of_voice()); },
+    [](Editor* e, int16_t value) { lxr_drums.setEngine(sd_slot_of_voice(), value); sd_build_page(); },
+    [](Editor* e, bool refresh) {
+      prepare_multi_options(e, refresh);
+      char field[12];
+      snprintf(field, sizeof field, "[%-6.6s]", lxr_engine_engine_name(lxr_drums.getEngine(sd_slot_of_voice())));
+      display.print(field);
+    });
+  ui.setCursor(36, 1);
   ui.addEditor("PAGE", 0, 1,
     [](Editor* e) -> int16_t { return sd_half; },
     [](Editor* e, int16_t value) { sd_half = value; sd_sub = sd_half * 4 + sd_sub % 4; sd_build_page(); },
@@ -169,7 +188,7 @@ FLASHMEM static void sd_build_page(void)
     });
 
   // play the voice: turned or long push (enableButtonLongEditor)
-  ui.setCursor(35, 1);
+  ui.setCursor(11, 20);
   ui.addEditor("PLAY", 0, 1,
     [](Editor* e) -> int16_t { return 0; },
     [](Editor* e, int16_t value) { lxr_drums.noteOn(sd_voice_tracks[sd_voice], 100); },
