@@ -31,6 +31,11 @@
     - Synth (the Synth Drums page, LXR_DRUMS): pads 1..7 of row 1 the
       voices (a pad selects and plays it), scene buttons the voice's 8 sub
       pages, the strips its parameters
+   BROWSE is a modifier for sounds: + SONG the performances (Shift: save),
+   + a group button or a track's pad the track's instrument page, + a drum
+   sample (Step, Pad view) its drum page; alone the view's sound (the Synth
+   view: the synth kits), again back. The view stays on the pads; on that
+   page the encoder is MDT's right one (Shift: left), its push enter (back).
    The Jam leads: choosing a view opens its page on the screen, and a page
    opened on the screen switches the Jam's view. The D-pad and encoder work
    the Jam's views, not MDT's encoders.
@@ -55,6 +60,7 @@
 #include "seq_ops.h"
 #include "drums.h"
 #include "livesequencer.h"
+#include "ui_livesequencer.h"
 #include "jam_control.h"
 #include "maschine_jam.h"
 #include "MIDI.h"
@@ -62,6 +68,7 @@
 #include "synthdrums.h"
 #include <synth_lxr.h>
 extern AudioSynthLXR lxr_drums;
+extern void UI_func_synth_kits(uint8_t param);
 #endif
 #if defined APC
 #include "apc.h"
@@ -80,6 +87,9 @@ extern void pattern_editor_play_current_step(uint8_t step);
 extern drum_config_t drum_config[NUM_DRUMSET_CONFIG];
 extern uint8_t activeSample;
 extern uint8_t drum_midi_channel;
+extern uint8_t selected_instance_id;
+extern uint8_t microsynth_selected_instance;
+extern uint8_t map_to_dexed_instance(uint8_t input);
 extern LiveSequencer liveSeq;
 
 enum { VIEW_ARRANGE, VIEW_STEP, VIEW_MUTE, VIEW_SCENE, VIEW_PAD, VIEW_LIVE, VIEW_LIVE_SONG, VIEW_SYNTH };
@@ -1220,6 +1230,184 @@ FLASHMEM static void synth_strip(unsigned strip, int position)
 
 // ---- LEDs ----
 
+// ---- Browse: held, BROWSE + a button opens a sound's page; alone: the
+// sound of the view's track; on that page the encoder is MDT's ----
+
+static LCDML_FuncPtr_pu8 browse_page; // the page BROWSE opened
+static uint8_t browse_return;         // the page shown before (the Pad view's BROWSE again: back)
+static bool browse_used;              // BROWSE held: a button pressed with it
+
+static bool browse_shown(void)
+{
+  return browse_page != nullptr && page_open(browse_page);
+}
+
+FLASHMEM static void browse_open(LCDML_FuncPtr_pu8 page)
+{
+  if (page == nullptr)
+    return;
+  if (!browse_shown())
+    browse_return = LCDML.FUNC_getID();
+  browse_page = page;
+  if (page_open(page))
+    return;
+  if (page_open(UI_func_livesequencer)) // as its track buttons: it keeps the MIDI input
+    UI_LiveSequencer::openScreen(page);
+  else
+    virtual_input_jump_func(page);
+}
+
+// a drum sample's page
+FLASHMEM static void browse_sample(int n)
+{
+  if (n >= 0 && n < NUM_DRUMSET_CONFIG)
+    selectSample(n); // redraws the page if shown
+  browse_open(UI_func_drums);
+}
+
+// a classic track's instrument page, its instance selected; nullptr: none (external)
+FLASHMEM static LCDML_FuncPtr_pu8 track_page(uint8_t track)
+{
+  const uint8_t i = seq.instrument[track];
+  if (seq.track_type[track] == 0)
+    return UI_func_drums;
+  if (seq.track_type[track] == 4)
+    return UI_func_slice_editor;
+  if (i < 2 || i == 70 || i == 71) {
+    selected_instance_id = map_to_dexed_instance(i);
+    return UI_func_voice_select;
+  }
+  if (i == 2)
+    return UI_func_epiano;
+  if (i == 3 || i == 4) {
+    microsynth_selected_instance = i - 3;
+    return UI_func_microsynth;
+  }
+  if (i == 5)
+    return UI_func_braids;
+  if (i == MDT_INST_TRIO || i == MDT_INST_ANALOG)
+    return UI_func_analog_synths;
+#ifdef LXR_DRUMS
+  if (i == MDT_INST_SYNTHDRUMS)
+    return UI_func_synth_drums;
+#endif
+#ifdef GRANULAR
+  if (i == 72)
+    return UI_func_granular;
+#endif
+  if (i >= 6 && i < 6 + NUM_MULTISAMPLES) {
+    seq.active_multisample = i - 6;
+    return UI_func_MultiSamplePlay;
+  }
+  return nullptr;
+}
+
+// a live sequencer track's instrument page, as its track button opens it
+FLASHMEM static void browse_live_track(uint8_t track)
+{
+  LiveSequencer::Track& t = live().tracks[track];
+  if (t.screen == nullptr)
+    return;
+  if (t.screenSetupFn != nullptr)
+    t.screenSetupFn(0);
+  browse_open(t.screen);
+}
+
+// the track's sound: the live sequencer's or the classic one's
+FLASHMEM static void browse_track(uint8_t track)
+{
+  if (live_context())
+    browse_live_track(track);
+  else
+    browse_open(track_page(track));
+}
+
+// BROWSE alone: the sound of the view's track, BROWSE again: back
+FLASHMEM static void browse_view(uint8_t shown)
+{
+  if (browse_shown()) { // back: the view's page, the Pad view's the one before
+    browse_page = nullptr;
+    if (view == VIEW_PAD && pinned == NONE)
+      virtual_input_jump_id(browse_return);
+    else
+      open_page(pinned != NONE ? VIEW_MUTE : view);
+    return;
+  }
+#ifdef LXR_DRUMS
+  if (shown == VIEW_SYNTH) {
+    browse_open(UI_func_synth_kits);
+    return;
+  }
+#endif
+  if (live_context())
+    browse_live_track(live().activeTrack);
+  else if (shown == VIEW_STEP && drum_pattern(seq.active_pattern))
+    browse_sample(activeSample);
+  else
+    browse_track(selected_track);
+}
+
+// BROWSE + a pad: the sample or track under it
+FLASHMEM static void browse_pad(uint8_t shown, uint8_t x, uint8_t y)
+{
+  uint8_t track, layer;
+  switch (shown) {
+  case VIEW_STEP:
+    if (step_apc || !drum_pattern(seq.active_pattern))
+      browse_track(selected_track);
+    else if (y >= 4) // a sample
+      browse_sample(sample_first + (y - 4) * 8 + x);
+    else { // a step: its sample, else the active one
+      const int n = step_sample(seq.active_pattern, (y % 2) * 8 + x);
+      browse_sample(n >= 0 ? n : activeSample);
+    }
+    break;
+  case VIEW_PAD:
+    if (keyboard_layout())
+      browse_track(live_context() ? live().activeTrack : selected_track);
+    else if (x >= 4 && y >= 4)
+      browse_sample(drum_first + (7 - y) * 4 + (x - 4));
+    break;
+  case VIEW_LIVE:
+  case VIEW_LIVE_SONG:
+    if (live_pad(x, y, &track, &layer))
+      browse_live_track(track);
+    break;
+  case VIEW_ARRANGE:
+  case VIEW_SCENE:
+  case VIEW_MUTE: // a column: the track
+    selected_track = x;
+    browse_track(x);
+    break;
+  default: break;
+  }
+}
+
+// a button pressed while BROWSE is held; true: taken
+FLASHMEM static bool browse_button(uint8_t shown, unsigned button)
+{
+  browse_used = true;
+  if (button >= JAM_PAD1 && button < JAM_PAD1 + 64)
+    browse_pad(shown, (button - JAM_PAD1) % 8, (button - JAM_PAD1) / 8);
+  else if (button >= JAM_GROUP_A && button < JAM_GROUP_A + 8) { // a track: its sound
+    const uint8_t n = button - JAM_GROUP_A;
+    if (live_context()) {
+      live_select_track(n);
+      browse_live_track(live().activeTrack);
+    } else {
+      if (shown == VIEW_STEP || shown == VIEW_PAD)
+        select_track(n);
+      else
+        selected_track = n;
+      browse_track(n);
+    }
+  } else if (button == JAM_SONG) // performances: load, Shift: save
+    browse_open(jam_held(JAM_SHIFT) ? UI_func_save_performance : UI_func_load_performance);
+  else
+    return false;
+  return true;
+}
+
 FLASHMEM static void update_lights(uint8_t shown)
 {
   jam_light(JAM_LED_PLAY, seq.running ? JAM_ON : JAM_DIM);
@@ -1252,6 +1440,8 @@ FLASHMEM static void update_lights(uint8_t shown)
     jam_light(b.led, jam_held(b.button) ? JAM_ON : b.usable ? JAM_DIM : 0);
   if (native_step && accent) // Shift + SELECT
     jam_light(JAM_LED_SELECT, JAM_ON);
+  if (browse_shown()) // the page BROWSE opened
+    jam_light(JAM_LED_BROWSE, JAM_ON);
 }
 
 // ---- for the driver ----
@@ -1314,6 +1504,9 @@ FLASHMEM bool jam_control_button(unsigned button, bool on)
   const uint8_t shown = shown_view();
   const bool shift = jam_held(JAM_SHIFT);
   const bool apc = shown == VIEW_STEP && step_apc;
+
+  if (on && button != JAM_BROWSE && jam_held(JAM_BROWSE) && browse_button(shown, button))
+    return true;
 
   if (button >= JAM_PAD1 && button < JAM_PAD1 + 64) {
     const uint8_t x = (button - JAM_PAD1) % 8, y = (button - JAM_PAD1) / 8;
@@ -1407,6 +1600,8 @@ FLASHMEM bool jam_control_button(unsigned button, bool on)
   if (!on) {
     if (button == JAM_DUPLICATE)
       dup_source = -1;
+    else if (button == JAM_BROWSE && !browse_used)
+      browse_view(shown);
     return true;
   }
 
@@ -1559,7 +1754,13 @@ FLASHMEM bool jam_control_button(unsigned button, bool on)
     }
     break;
 
-  case JAM_BROWSE: virtual_input_shortcut(2); break; // voice select
+  case JAM_BROWSE: // a modifier, alone: on the release
+    browse_used = false;
+    break;
+  case JAM_ENCODER_PUSH: // on the page BROWSE opened: MDT's encoder, Shift: the left one (back)
+    if (browse_shown())
+      virtual_input_push(shift ? ENC_L : ENC_R);
+    break;
   default: break;
   }
   return true;
@@ -1570,7 +1771,8 @@ void jam_control_encoder(int steps)
   if (jam_held(JAM_TEMPO)) {
     seq.bpm = constrain(seq.bpm + steps, 50, 240);
     update_seq_speed();
-  } else if (shown_view() == VIEW_ARRANGE && !arrange_encoder(steps))
+  } else if (browse_shown()) // the page BROWSE opened: MDT's encoder, Shift: the left one
+    virtual_input_turn(jam_held(JAM_SHIFT) ? ENC_L : ENC_R, steps); else if (shown_view() == VIEW_ARRANGE && !arrange_encoder(steps))
     arrange_scroll(steps);
   else if (shown_view() == VIEW_SCENE) { // the focused song step
     arr_follow = false;
@@ -1621,10 +1823,10 @@ FLASHMEM void jam_control_state(char* reply, size_t size)
   if (length > 0 && (size_t)length < size)
     snprintf(reply + length, size - length,
              " live=%u live_track=%u live_layers=%s live_rec=%u quantize=%u grid_focus=%u grid_first=%u "
-             "grid_start=%u grid_end=%u grid_loop=%u grid_cell=%u",
+             "grid_start=%u grid_end=%u grid_loop=%u grid_cell=%u browse=%u",
              live_context(), d.activeTrack, layers, d.isRecording, d.trackSettings[d.activeTrack].quantizeDenom,
              grid_focus, grid_first, d.gridPlaybackStartStep, d.gridPlaybackEndStep, d.gridLoopEnabled,
-             d.gridSongSteps ? d.gridStep(grid_focus, d.activeTrack, 0) : 0);
+             d.gridSongSteps ? d.gridStep(grid_focus, d.activeTrack, 0) : 0, browse_shown());
 }
 
 #endif
