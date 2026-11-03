@@ -36,6 +36,11 @@
    sample (Step, Pad view) its drum page; alone the view's sound (the Synth
    view: the synth kits), again back. The view stays on the pads; on that
    page the encoder is MDT's right one (Shift: left), its push enter (back).
+   STEP is a modifier too: + a pad in Scene / Arrange the chain in the Step
+   view (its first pattern, the scene buttons its patterns), in Mute the
+   track's pattern, in the Live views the layer in the live sequencer's drum
+   or melodic pattern editor; + a group button the track's pattern (live:
+   its editor); alone (on the release) the Step view.
    The Jam leads: choosing a view opens its page on the screen, and a page
    opened on the screen switches the Jam's view. The D-pad and encoder work
    the Jam's views, not MDT's encoders.
@@ -101,6 +106,9 @@ static unsigned pinned = NONE;  // JAM_MUTE or JAM_SOLO pinned (+ SONG)
 static uint8_t page_id;         // the screen's page last seen
 static int8_t shown_apc = -1;   // jam_apc() set, -1: not yet
 static uint8_t selected_track;
+static int8_t edit_chain = -1;  // STEP + a chain's pad: the chain the Step view shows, -1: the track's
+static bool step_used;          // STEP held: a button pressed with it
+static bool step_shifted;       // STEP pressed with Shift
 static int8_t dup_source = -1;  // DUPLICATE held: the source pressed (chain, song step), -1: none
 
 // colours of chains (by number) and tracks
@@ -128,6 +136,8 @@ static void set_view(uint8_t v)
 {
   view = v;
   pinned = NONE;
+  if (v != VIEW_STEP)
+    edit_chain = -1;
 }
 
 static LiveSequencer::LiveSeqData& live(void);
@@ -585,9 +595,12 @@ FLASHMEM static void show_pattern(uint8_t pattern)
   }
 }
 
-// the selected track's chain: playing, else at the Scene view's focused step
+// the selected track's chain: the one opened with STEP + pad, the playing
+// one, else the one at the Scene view's focused step
 static int8_t track_chain(void)
 {
+  if (edit_chain >= 0)
+    return edit_chain;
   if (seq.running && seq.current_chain[selected_track] < NUM_CHAINS)
     return seq.current_chain[selected_track];
   const uint8_t chain = seq.song[selected_track][scene_focus];
@@ -597,6 +610,7 @@ static int8_t track_chain(void)
 FLASHMEM static void select_track(uint8_t track)
 {
   selected_track = track;
+  edit_chain = -1;
   const int8_t chain = track_chain();
   if (chain >= 0)
     show_pattern(seq.running && seq.current_pattern[track] < NUM_SEQ_PATTERN ? seq.current_pattern[track] : seq.chain[chain][0]);
@@ -1408,6 +1422,77 @@ FLASHMEM static bool browse_button(uint8_t shown, unsigned button)
   return true;
 }
 
+// ---- STEP held: + a pattern in the song views opens it ----
+
+// a classic chain on a track: the Step view on its first pattern, the scene
+// buttons its patterns (an empty chain: the track's pattern shown)
+FLASHMEM static void step_open_chain(uint8_t track, uint8_t chain)
+{
+  select_track(track);
+  if (chain < NUM_CHAINS && !seq_chain_empty(chain)) {
+    edit_chain = chain;
+    pattern_follow = false;
+    show_pattern(seq.chain[chain][0]);
+  }
+  go_view(VIEW_STEP);
+}
+
+// a live sequencer track's layer: its pattern editor (drums or melodic) on
+// that layer, as the page's editor button opens it
+FLASHMEM static void step_open_layer(uint8_t track, uint8_t layer)
+{
+  liveSeq.setActiveTrack(track);
+  live_changed();
+  LCDML_FuncPtr_pu8 page = live().trackSettings[track].instrument == LiveSequencer::INSTR_DRUM ? UI_func_drum_pattern_editor : UI_func_melodic_pattern_editor;
+  if (page_open(UI_func_livesequencer))
+    UI_LiveSequencer::openScreen(page, layer);
+  else
+    virtual_input_jump_func(page); // on layer 1
+}
+
+// a button pressed while STEP is held; true: taken
+FLASHMEM static bool step_button(uint8_t shown, unsigned button)
+{
+  step_used = true;
+  if (button >= JAM_GROUP_A && button < JAM_GROUP_A + 8) { // a track: its pattern
+    const uint8_t n = button - JAM_GROUP_A;
+    if (live_context()) {
+      const uint8_t track = jam_held(JAM_SHIFT) && n < 4 ? 8 + n : n;
+      if (track < LiveSequencer::LIVESEQUENCER_NUM_TRACKS)
+        step_open_layer(track, 0);
+    } else {
+      select_track(n);
+      go_view(VIEW_STEP);
+    }
+    return true;
+  }
+  if (button < JAM_PAD1 || button >= JAM_PAD1 + 64)
+    return false;
+  const uint8_t x = (button - JAM_PAD1) % 8, y = (button - JAM_PAD1) / 8;
+  uint8_t track, layer;
+  switch (shown) {
+  case VIEW_SCENE: step_open_chain(x, chain_first + y); return true;
+  case VIEW_ARRANGE: step_open_chain(x, seq.song[x][arr_first + y]); return true;
+  case VIEW_MUTE: step_open_chain(x, NUM_CHAINS); return true; // the track's pattern
+  case VIEW_LIVE:
+  case VIEW_LIVE_SONG:
+    if (live_pad(x, y, &track, &layer))
+      step_open_layer(track, layer);
+    return true;
+  default: return false;
+  }
+}
+
+// STEP alone (on the release): the Step view; Shift: MDT's APC pattern editor
+FLASHMEM static void step_alone(void)
+{
+#if defined APC
+  if (step_shifted)
+    step_apc = !step_apc;
+#endif
+  go_view(VIEW_STEP);
+}
+
 FLASHMEM static void update_lights(uint8_t shown)
 {
   jam_light(JAM_LED_PLAY, seq.running ? JAM_ON : JAM_DIM);
@@ -1415,7 +1500,7 @@ FLASHMEM static void update_lights(uint8_t shown)
   jam_light(JAM_LED_GRID, jam_held(JAM_GRID) ? JAM_ON : shown == VIEW_LIVE ? JAM_DIM : 0);
   jam_light(JAM_LED_PAD_MODE, shown == VIEW_PAD ? JAM_ON : JAM_DIM);
   jam_light(JAM_LED_SONG, shown == VIEW_ARRANGE || shown == VIEW_SCENE || shown == VIEW_LIVE_SONG ? JAM_ON : JAM_DIM);
-  jam_light(JAM_LED_STEP, shown == VIEW_STEP || shown == VIEW_LIVE ? JAM_ON : JAM_DIM);
+  jam_light(JAM_LED_STEP, shown == VIEW_STEP || shown == VIEW_LIVE || jam_held(JAM_STEP) ? JAM_ON : JAM_DIM);
   jam_light(JAM_LED_MUTE, shown == VIEW_MUTE && !solo_mode() ? JAM_ON : JAM_DIM);
   jam_light(JAM_LED_SOLO, solo_mode() || seq.solo_track < NUM_SEQ_TRACKS ? JAM_ON : JAM_DIM);
 
@@ -1506,6 +1591,8 @@ FLASHMEM bool jam_control_button(unsigned button, bool on)
   const bool apc = shown == VIEW_STEP && step_apc;
 
   if (on && button != JAM_BROWSE && jam_held(JAM_BROWSE) && browse_button(shown, button))
+    return true;
+  if (on && button != JAM_STEP && jam_held(JAM_STEP) && !apc && step_button(shown, button))
     return true;
 
   if (button >= JAM_PAD1 && button < JAM_PAD1 + 64) {
@@ -1602,6 +1689,8 @@ FLASHMEM bool jam_control_button(unsigned button, bool on)
       dup_source = -1;
     else if (button == JAM_BROWSE && !browse_used)
       browse_view(shown);
+    else if (button == JAM_STEP && !step_used)
+      step_alone();
     return true;
   }
 
@@ -1624,18 +1713,15 @@ FLASHMEM bool jam_control_button(unsigned button, bool on)
         go_view(VIEW_LIVE);
     }
     break;
-  case JAM_STEP:
+  case JAM_STEP: // a modifier, alone: on the release
+    step_used = false;
+    step_shifted = shift;
     if (jam_held(JAM_CLEAR) && shown == VIEW_STEP && !apc) { // CLEAR + STEP: the pattern
+      step_used = true;
       seq_undo_save_pattern(seq.active_pattern);
       seq_pattern_clear(seq.active_pattern);
       ui_seq_data_changed(SEQ_CHANGED_PATTERN);
-      break;
     }
-#if defined APC
-    if (shift) // MDT's APC pattern editor, or back
-      step_apc = !step_apc;
-#endif
-    go_view(VIEW_STEP);
     break;
   case JAM_CLEAR:
     if (shift && shown == VIEW_STEP && !apc) { // Shift + CLEAR: the FX columns
@@ -1823,10 +1909,10 @@ FLASHMEM void jam_control_state(char* reply, size_t size)
   if (length > 0 && (size_t)length < size)
     snprintf(reply + length, size - length,
              " live=%u live_track=%u live_layers=%s live_rec=%u quantize=%u grid_focus=%u grid_first=%u "
-             "grid_start=%u grid_end=%u grid_loop=%u grid_cell=%u browse=%u",
+             "grid_start=%u grid_end=%u grid_loop=%u grid_cell=%u browse=%u edit_chain=%d",
              live_context(), d.activeTrack, layers, d.isRecording, d.trackSettings[d.activeTrack].quantizeDenom,
              grid_focus, grid_first, d.gridPlaybackStartStep, d.gridPlaybackEndStep, d.gridLoopEnabled,
-             d.gridSongSteps ? d.gridStep(grid_focus, d.activeTrack, 0) : 0, browse_shown());
+             d.gridSongSteps ? d.gridStep(grid_focus, d.activeTrack, 0) : 0, browse_shown(), edit_chain);
 }
 
 #endif
