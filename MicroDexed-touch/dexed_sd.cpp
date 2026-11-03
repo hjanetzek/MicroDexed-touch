@@ -3233,6 +3233,8 @@ FLASHMEM bool load_sd_synthdrums_json(uint8_t number)
           engines[i] = engine[i];
         synthdrums_note_track = min((uint8_t)(data_json["note_voice"] | 0), (uint8_t)(LXR_ENGINE_TRACKS - 1));
         morph_slot = data_json["morph_kit"] | -1;
+        const int16_t morph_bank = find_sd_synthdrums_bank(data_json["morph_bank"] | "");
+        morph_slot = morph_slot >= 0 && morph_bank >= 0 ? morph_bank * SYNTHDRUMS_KIT_SLOTS + morph_slot % SYNTHDRUMS_KIT_SLOTS : -1;
         synthdrums_reverb_send = min((uint8_t)(data_json["reverb"] | 0), (uint8_t)100);
         synthdrums_delay_send[0] = min((uint8_t)(data_json["delay1"] | 0), (uint8_t)100);
         synthdrums_delay_send[1] = min((uint8_t)(data_json["delay2"] | 0), (uint8_t)100);
@@ -3285,7 +3287,9 @@ FLASHMEM bool save_sd_synthdrums_json(uint8_t number)
   for (uint16_t i = 0; i < size; i++)
     kit.add(params[i]);
   data_json["note_voice"] = synthdrums_note_track;  // the voice instrument 10 plays (0..6)
-  data_json["morph_kit"] = synthdrums_morph_slot;  // the morph kit's slot (/SYNTHKITS), -1: none
+  // the morph kit: its slot (-1: none) and bank (the folder in /SYNTHKITS, "": the user bank)
+  data_json["morph_kit"] = synthdrums_morph_slot < 0 ? -1 : synthdrums_morph_slot % SYNTHDRUMS_KIT_SLOTS;
+  data_json["morph_bank"] = synthdrums_morph_slot < SYNTHDRUMS_KIT_SLOTS ? "" : get_sd_synthdrums_bank_name(synthdrums_morph_slot / SYNTHDRUMS_KIT_SLOTS);
   data_json["morph"] = lxr_drums.getParameter(LXR_ENGINE_PAR_MORPH);  // the morph amount, 0..255
   data_json["reverb"] = synthdrums_reverb_send;  // the sends, 0..100
   data_json["delay1"] = synthdrums_delay_send[0];
@@ -3322,6 +3326,8 @@ static FLASHMEM bool read_sd_synthdrums_snd(const char* path, uint8_t* params, u
 
   memset(params + n, 0, size - n);
   lxr_engine_decode_engines(block, blockSize > 0 ? blockSize : 0, engines);
+  for (int i = 7; i >= 0 && (name[i] == ' ' || name[i] == '\0'); i--)
+    name[i] = '\0';  // the LXR pads names with spaces
   return true;
 }
 
@@ -3361,24 +3367,123 @@ FLASHMEM bool save_sd_synthdrums_snd(const char* path)
 }
 #define SYNTHDRUMS_KIT_DIR "/SYNTHKITS"
 
-// the file of a kit slot: NN-*.snd (as the LXR finds its kits)
-FLASHMEM bool find_sd_synthdrums_slot(uint8_t slot, char* path, size_t size)
-{
-  if (sd_card_internal <= 0 || slot >= SYNTHDRUMS_KIT_SLOTS) return false;
+// the banks: /SYNTHKITS (the user bank) and its folders (sorted by name),
+// each with the kit slots NN-*.snd; the occupied slots of each bank cached
+static char synthdrums_bank_names[SYNTHDRUMS_KIT_BANKS][13];  // "" for the user bank
+static uint8_t synthdrums_bank_slots[SYNTHDRUMS_KIT_BANKS][(SYNTHDRUMS_KIT_SLOTS + 7) / 8];
+static uint8_t synthdrums_bank_count = 0;  // 0: not scanned
 
-  char prefix[4];
-  snprintf(prefix, sizeof(prefix), "%02u-", slot);
+static FLASHMEM void synthdrums_bank_dir(uint8_t bank, char* path, size_t size)
+{
+  if (bank == 0)
+    snprintf(path, size, "%s", SYNTHDRUMS_KIT_DIR);
+  else
+    snprintf(path, size, "%s/%s", SYNTHDRUMS_KIT_DIR, synthdrums_bank_names[bank]);
+}
+
+// the slot of a kit file name NN-*.snd, -1 if it is none
+static int8_t synthdrums_slot_of_file(const char* name)
+{
+  const size_t len = strlen(name);
+  if (len < 7 || !isdigit((unsigned char)name[0]) || !isdigit((unsigned char)name[1]) || name[2] != '-'
+      || strcasecmp(name + len - 4, ".snd") != 0)
+    return -1;
+  return (name[0] - '0') * 10 + (name[1] - '0');
+}
+
+FLASHMEM void scan_sd_synthdrums_banks(void)
+{
+  memset(synthdrums_bank_slots, 0, sizeof(synthdrums_bank_slots));
+  synthdrums_bank_names[0][0] = '\0';
+  synthdrums_bank_count = 0;  // without a card: again next time
+  if (sd_card_internal <= 0) return;
+  synthdrums_bank_count = 1;
+
+  char path[32];
+  for (uint8_t bank = 0; bank < synthdrums_bank_count; bank++) {
+    synthdrums_bank_dir(bank, path, sizeof(path));
+    AudioNoInterrupts();
+    File dir = SD.open(path);
+    while (dir) {
+      File entry = dir.openNextFile();
+      if (!entry) break;
+      const char* name = entry.name();
+      if (!entry.isDirectory()) {
+        const int8_t slot = synthdrums_slot_of_file(name);
+        if (slot >= 0)
+          synthdrums_bank_slots[bank][slot / 8] |= 1 << (slot % 8);
+      }
+      else if (bank == 0 && synthdrums_bank_count < SYNTHDRUMS_KIT_BANKS && name[0] != '.'
+               && strlen(name) < sizeof(synthdrums_bank_names[0])) {
+        // a bank, in order of the names
+        uint8_t i = synthdrums_bank_count++;
+        while (i > 1 && strcasecmp(synthdrums_bank_names[i - 1], name) > 0) {
+          strcpy(synthdrums_bank_names[i], synthdrums_bank_names[i - 1]);
+          i--;
+        }
+        strcpy(synthdrums_bank_names[i], name);
+      }
+      entry.close();
+    }
+    if (dir) dir.close();
+    AudioInterrupts();
+  }
+}
+
+FLASHMEM uint8_t get_sd_synthdrums_bank_count(void)
+{
+  if (synthdrums_bank_count == 0)
+    scan_sd_synthdrums_banks();
+  return synthdrums_bank_count ? synthdrums_bank_count : 1;
+}
+
+FLASHMEM const char* get_sd_synthdrums_bank_name(uint8_t bank)
+{
+  if (bank >= get_sd_synthdrums_bank_count()) return "";
+  return bank == 0 ? "USER" : synthdrums_bank_names[bank];
+}
+
+FLASHMEM int16_t find_sd_synthdrums_bank(const char* name)
+{
+  for (uint8_t bank = 0; bank < get_sd_synthdrums_bank_count(); bank++)
+    if (strcasecmp(name, bank == 0 ? "" : synthdrums_bank_names[bank]) == 0)
+      return bank;
+  return -1;
+}
+
+FLASHMEM bool sd_synthdrums_kit_exists(int16_t kit)
+{
+  if (kit < 0 || kit >= get_sd_synthdrums_bank_count() * SYNTHDRUMS_KIT_SLOTS) return false;
+  const uint8_t slot = kit % SYNTHDRUMS_KIT_SLOTS;
+  return synthdrums_bank_slots[kit / SYNTHDRUMS_KIT_SLOTS][slot / 8] & (1 << (slot % 8));
+}
+
+FLASHMEM int16_t next_sd_synthdrums_kit(int16_t kit, int8_t dir)
+{
+  const int16_t kits = get_sd_synthdrums_bank_count() * SYNTHDRUMS_KIT_SLOTS;
+  for (kit += dir; kit >= 0 && kit < kits; kit += dir)
+    if (sd_synthdrums_kit_exists(kit))
+      return kit;
+  return -1;
+}
+
+// the file of a kit: NN-*.snd in its bank (as the LXR finds its kits)
+FLASHMEM bool find_sd_synthdrums_slot(int16_t kit, char* path, size_t size)
+{
+  if (!sd_synthdrums_kit_exists(kit)) return false;
+
+  char dirpath[32];
+  synthdrums_bank_dir(kit / SYNTHDRUMS_KIT_SLOTS, dirpath, sizeof(dirpath));
+  const int8_t slot = kit % SYNTHDRUMS_KIT_SLOTS;
   bool found = false;
   AudioNoInterrupts();
-  File dir = SD.open(SYNTHDRUMS_KIT_DIR);
+  File dir = SD.open(dirpath);
   if (dir) {
     while (!found) {
       File entry = dir.openNextFile();
       if (!entry) break;
-      const char* name = entry.name();
-      const size_t len = strlen(name);
-      if (!entry.isDirectory() && strncmp(name, prefix, 3) == 0 && len > 4 && strcasecmp(name + len - 4, ".snd") == 0) {
-        snprintf(path, size, "%s/%s", SYNTHDRUMS_KIT_DIR, name);
+      if (!entry.isDirectory() && synthdrums_slot_of_file(entry.name()) == slot) {
+        snprintf(path, size, "%s/%s", dirpath, entry.name());
         found = true;
       }
       entry.close();
@@ -3389,10 +3494,10 @@ FLASHMEM bool find_sd_synthdrums_slot(uint8_t slot, char* path, size_t size)
   return found;
 }
 
-FLASHMEM bool get_sd_synthdrums_slot_name(uint8_t slot, char* name)
+FLASHMEM bool get_sd_synthdrums_slot_name(int16_t kit, char* name)
 {
-  char path[48];
-  if (!find_sd_synthdrums_slot(slot, path, sizeof(path))) return false;
+  char path[64];
+  if (!find_sd_synthdrums_slot(kit, path, sizeof(path))) return false;
 
   memset(name, 0, 9);
   AudioNoInterrupts();
@@ -3400,27 +3505,29 @@ FLASHMEM bool get_sd_synthdrums_slot_name(uint8_t slot, char* name)
   const bool ok = file && file.read(name, 8) == 8;
   if (file) file.close();
   AudioInterrupts();
+  for (int i = 7; i >= 0 && (name[i] == ' ' || name[i] == '\0'); i--)
+    name[i] = '\0';  // the LXR pads names with spaces
   return ok;
 }
 
-FLASHMEM bool load_sd_synthdrums_slot(uint8_t slot)
+FLASHMEM bool load_sd_synthdrums_slot(int16_t kit)
 {
-  char path[48];
-  return find_sd_synthdrums_slot(slot, path, sizeof(path)) && load_sd_synthdrums_snd(path);
+  char path[64];
+  return find_sd_synthdrums_slot(kit, path, sizeof(path)) && load_sd_synthdrums_snd(path);
 }
 
 int16_t synthdrums_morph_slot = -1;
 char synthdrums_morph_name[9] = "";
 
 // the morph kit from a kit slot; -1 or an empty slot: none
-FLASHMEM bool load_sd_synthdrums_morph_slot(int16_t slot)
+FLASHMEM bool load_sd_synthdrums_morph_slot(int16_t kit)
 {
   const uint16_t size = lxr_engine_kit_size();
   uint8_t params[size], engines[LXR_ENGINE_SLOTS];
-  char path[48];
-  const bool ok = slot >= 0 && find_sd_synthdrums_slot(slot, path, sizeof(path))
+  char path[64];
+  const bool ok = find_sd_synthdrums_slot(kit, path, sizeof(path))
                   && read_sd_synthdrums_snd(path, params, engines, synthdrums_morph_name);
-  synthdrums_morph_slot = ok ? slot : -1;
+  synthdrums_morph_slot = ok ? kit : -1;
   if (!ok)
     synthdrums_morph_name[0] = '\0';
   lxr_drums.loadMorphKit(ok ? params : NULL, size, engines);
@@ -3428,16 +3535,19 @@ FLASHMEM bool load_sd_synthdrums_morph_slot(int16_t slot)
 }
 
 // replaces the slot's file: NN-NAME.snd (the LXR's characters for the name)
-FLASHMEM bool save_sd_synthdrums_slot(uint8_t slot)
+FLASHMEM bool save_sd_synthdrums_slot(int16_t kit)
 {
-  if (sd_card_internal <= 0 || slot >= SYNTHDRUMS_KIT_SLOTS) return false;
+  if (sd_card_internal <= 0 || kit < 0 || kit >= get_sd_synthdrums_bank_count() * SYNTHDRUMS_KIT_SLOTS) return false;
 
-  char path[48];
-  while (find_sd_synthdrums_slot(slot, path, sizeof(path))) {
+  char path[64];
+  while (find_sd_synthdrums_slot(kit, path, sizeof(path))) {
     AudioNoInterrupts();
     const bool removed = SD.remove(path);
     AudioInterrupts();
     if (!removed) return false;
+    const uint8_t slot = kit % SYNTHDRUMS_KIT_SLOTS;
+    synthdrums_bank_slots[kit / SYNTHDRUMS_KIT_SLOTS][slot / 8] &= ~(1 << (slot % 8));
+    scan_sd_synthdrums_banks();  // another file of the slot?
   }
 
   char name[6] = { 0 };
@@ -3449,8 +3559,13 @@ FLASHMEM bool save_sd_synthdrums_slot(uint8_t slot)
   if (!SD.exists(SYNTHDRUMS_KIT_DIR))
     SD.mkdir(SYNTHDRUMS_KIT_DIR);
   AudioInterrupts();
-  snprintf(path, sizeof(path), "%s/%02u-%s.snd", SYNTHDRUMS_KIT_DIR, slot, name);
-  return save_sd_synthdrums_snd(path);
+  char dirpath[32];
+  const uint8_t slot = kit % SYNTHDRUMS_KIT_SLOTS;
+  synthdrums_bank_dir(kit / SYNTHDRUMS_KIT_SLOTS, dirpath, sizeof(dirpath));
+  snprintf(path, sizeof(path), "%s/%02u-%s.snd", dirpath, slot, name);
+  if (!save_sd_synthdrums_snd(path)) return false;
+  synthdrums_bank_slots[kit / SYNTHDRUMS_KIT_SLOTS][slot / 8] |= 1 << (slot % 8);
+  return true;
 }
 #endif
 

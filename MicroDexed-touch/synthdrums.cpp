@@ -106,7 +106,13 @@ FLASHMEM void synthdrums_command(const char* args, char* reply, size_t size)
     snprintf(reply, size, "engine=%s", lxr_engine_engine_name(lxr_drums.getEngine(a)));
   else if (sscanf(args, "voice %u %u %u", &a, &b, &c) == 3)  // track, pan/attack/decay, value
     snprintf(reply, size, "%s", synthdrums_edit_voice(a, b, c) ? "ok" : "error");
-  else if (sscanf(args, "saveslot %u", &a) == 1)
+  else if (strcmp(args, "banks") == 0) {  // the kit banks (kit = bank * 100 + slot)
+    scan_sd_synthdrums_banks();
+    size_t n = 0;
+    reply[0] = '\0';
+    for (uint8_t bank = 0; bank < get_sd_synthdrums_bank_count() && n < size; bank++)
+      n += snprintf(reply + n, size - n, "%s%s", bank ? " " : "", get_sd_synthdrums_bank_name(bank));
+  } else if (sscanf(args, "saveslot %u", &a) == 1)
     snprintf(reply, size, "%s", save_sd_synthdrums_slot(a) ? "ok" : "error");
   else if (sscanf(args, "loadslot %u", &a) == 1)
     snprintf(reply, size, "%s", load_sd_synthdrums_slot(a) ? "ok" : "error");
@@ -145,6 +151,6 @@ FLASHMEM void synthdrums_command(const char* args, char* reply, size_t size)
   else if (strcmp(args, "notevoice") == 0)
     snprintf(reply, size, "notevoice=%u", synthdrums_note_track);
   else
-    snprintf(reply, size, "error: drums [get P|set P V|cc C V|name [NAME]|save N|load N|engine S [E]|voice T 0-2 V|saveslot N|loadslot N|slotname N|savesnd PATH|loadsnd PATH|midi CH NOTE VEL|notevoice [T]|morph [SLOT]|morphed P|sends [R D1 D2]]");
+    snprintf(reply, size, "error: drums [get P|set P V|cc C V|name [NAME]|save N|load N|engine S [E]|voice T 0-2 V|banks|saveslot K|loadslot K|slotname K|savesnd PATH|loadsnd PATH|midi CH NOTE VEL|notevoice [T]|morph [SLOT]|morphed P|sends [R D1 D2]]");
 }
 #endif

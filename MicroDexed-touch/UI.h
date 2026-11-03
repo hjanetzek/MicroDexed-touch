@@ -26,9 +26,9 @@
 #define _UI_H_
 
 #if defined MUSIKANDMORE
-  #define _LCDML_DISP_cnt 79  
+  #define _LCDML_DISP_cnt 80  
 #else
-  #define _LCDML_DISP_cnt 75   
+  #define _LCDML_DISP_cnt 76   
 #endif
 
 #define SCREENSAVER_INTERVAL_MS 40  // 25Hz refresh rate
