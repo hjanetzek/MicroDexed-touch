@@ -1032,7 +1032,7 @@ FLASHMEM void UI_func_drum_pattern_editor(uint8_t param) {
         timeSinceOpened = 0;
         noteGrid.assign(NUM_DRUM_SLOTS, std::vector<bool>(STEPS_PER_BAR, false));
         noteVelocity.assign(NUM_DRUM_SLOTS, std::vector<uint8_t>(STEPS_PER_BAR, 0));
-        activeLayer = 0;
+        activeLayer = param < LiveSequencer::LIVESEQUENCER_NUM_LAYERS ? param : 0; // the page's parameter: the layer
         currentBar = 0;
         currentVelocity = 100;
         hasCopied = false;

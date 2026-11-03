@@ -600,7 +600,7 @@ FLASHMEM void UI_func_melodic_pattern_editor(uint8_t param) {
         selectedBar = 0;
         selectedStep = 0;
 
-        activeLayer = 0;
+        activeLayer = param < LiveSequencer::LIVESEQUENCER_NUM_LAYERS ? param : 0; // the page's parameter: the layer
         selectedBar = 0;
         selectedStep = 0;
         currentVelocity = 100;
