@@ -19,6 +19,30 @@ extern AudioMixer<REVERB_MIX_CH_MAX> reverb_mixer_r;
 extern AudioMixer<REVERB_MIX_CH_MAX> reverb_mixer_l;
 extern AudioMixer<DELAY_MIX_CH_MAX>* global_delay_in_mixer[2];
 extern AudioAnalyzePeak reverb_return_peak_l;
+extern AudioAnalyzePeak lxr_drums_peak[4];
+
+uint8_t synthdrums_volume[2] = { 100, 100 };
+uint8_t synthdrums_split = LXR_SPLIT_ENGINE;
+uint8_t synthdrums_fx_mix = 0;
+
+extern AudioMixer<MASTER_MIX_CH_MAX> master_mixer_r;
+extern AudioMixer<MASTER_MIX_CH_MAX> master_mixer_l;
+extern float volume_transform(float amp);
+
+// the curve of the mixer page's drums
+FLASHMEM void synthdrums_update_volume(void)
+{
+  for (uint8_t m = 0; m < 2; m++) {
+    const float gain = volume_transform(mapfloat(min(synthdrums_volume[m], (uint8_t)100), 0, 100, 0.0, VOL_MAX_FLOAT));
+    master_mixer_r.gain(MASTER_MIX_CH_LXR + m, gain);
+    master_mixer_l.gain(MASTER_MIX_CH_LXR + m, gain);
+  }
+}
+
+FLASHMEM void synthdrums_update_split(void)
+{
+  lxr_drums.setSplit(synthdrums_split, synthdrums_fx_mix);
+}
 
 // the curves of TRIO and ANALOG; the delay's input is mono: half of each side
 FLASHMEM void synthdrums_update_sends(void)
@@ -148,9 +172,25 @@ FLASHMEM void synthdrums_command(const char* args, char* reply, size_t size)
   } else if (strcmp(args, "sends") == 0)  // and the reverb return's peak since the last read (0..100)
     snprintf(reply, size, "reverb=%u delay1=%u delay2=%u revpeak=%d", synthdrums_reverb_send,
              synthdrums_delay_send[0], synthdrums_delay_send[1], (int)(reverb_return_peak_l.read() * 100));
-  else if (strcmp(args, "notevoice") == 0)
+  else if (sscanf(args, "mix %u %u", &a, &b) == 2) {  // split (0 engine, 1 kit, 2 all LO), FX bus mix (0 LO, 1 HI)
+    synthdrums_split = min(a, (unsigned)(LXR_SPLIT_MODES - 1));
+    synthdrums_fx_mix = b ? 1 : 0;
+    synthdrums_update_split();
+    snprintf(reply, size, "ok");
+  } else if (sscanf(args, "volume %u %u", &a, &b) == 2) {  // LO, HI (0..100)
+    synthdrums_volume[0] = min(a, 100u);
+    synthdrums_volume[1] = min(b, 100u);
+    synthdrums_update_volume();
+    snprintf(reply, size, "ok");
+  } else if (strcmp(args, "mix") == 0) {  // and the mixes' peaks since the last read (0..100)
+    int peak[2];
+    for (uint8_t m = 0; m < 2; m++)
+      peak[m] = (int)(max(lxr_drums_peak[2 * m].read(), lxr_drums_peak[2 * m + 1].read()) * 100);
+    snprintf(reply, size, "split=%u fx=%u volume=%u,%u lo=%d hi=%d", synthdrums_split, synthdrums_fx_mix,
+             synthdrums_volume[0], synthdrums_volume[1], peak[0], peak[1]);
+  } else if (strcmp(args, "notevoice") == 0)
     snprintf(reply, size, "notevoice=%u", synthdrums_note_track);
   else
-    snprintf(reply, size, "error: drums [get P|set P V|cc C V|name [NAME]|save N|load N|engine S [E]|voice T 0-2 V|banks|saveslot K|loadslot K|slotname K|savesnd PATH|loadsnd PATH|midi CH NOTE VEL|notevoice [T]|morph [SLOT]|morphed P|sends [R D1 D2]]");
+    snprintf(reply, size, "error: drums [get P|set P V|cc C V|name [NAME]|save N|load N|engine S [E]|voice T 0-2 V|banks|saveslot K|loadslot K|slotname K|savesnd PATH|loadsnd PATH|midi CH NOTE VEL|notevoice [T]|morph [SLOT]|morphed P|sends [R D1 D2]|mix [SPLIT FX]|volume LO HI]");
 }
 #endif

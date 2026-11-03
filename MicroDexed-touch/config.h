@@ -1290,7 +1290,8 @@ enum master_mixer_ports
    MASTER_MIX_CH_TRIO,          
     MASTER_MIX_CH_ANALOG,         
 #ifdef LXR_DRUMS
-  MASTER_MIX_CH_LXR,
+  MASTER_MIX_CH_LXR,   // the synthesized drums' LO mix
+  MASTER_MIX_CH_LXR2,  // their HI mix
 #endif
   MASTER_MIX_CH_MAX,
 };

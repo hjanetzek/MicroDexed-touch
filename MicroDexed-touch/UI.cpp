@@ -43,6 +43,8 @@
 #ifdef LXR_DRUMS
 #include <synth_lxr.h>
 extern AudioSynthLXR lxr_drums;
+extern AudioAnalyzePeak lxr_drums_peak[4];
+#include "synthdrums.h"
 #endif
 #include "sequencer.h"
 #include "seq_ops.h"
@@ -22062,6 +22064,17 @@ FLASHMEM void set_midi_led_pins()
 }
 #endif
 
+// the mixer page's channels after the drums: the synthesized drums' LO and
+// HI mixes (LXR_DRUMS), the reverb, the master
+#ifdef LXR_DRUMS
+#define MIXER_CH_DSYNTH 11
+#define MIXER_DSYNTH_CHANNELS 2
+#else
+#define MIXER_DSYNTH_CHANNELS 0
+#endif
+#define MIXER_CH_REVERB (11 + MIXER_DSYNTH_CHANNELS)
+#define MIXER_CH_MASTER (12 + MIXER_DSYNTH_CHANNELS)
+
 FLASHMEM void print_mixer_text()
 {
   // Dexed
@@ -22168,8 +22181,23 @@ FLASHMEM void print_mixer_text()
   setCursor_textGrid_small(41, 12);
   display.print(F("DRM"));
 
+#ifdef LXR_DRUMS
+  // synthesized drums: LO, HI mix
+  if (seq.temp_active_menu == MIXER_CH_DSYNTH || seq.temp_active_menu == MIXER_CH_DSYNTH + 1)
+    display.setTextColor(RED, COLOR_BACKGROUND);
+  else
+    display.setTextColor(COLOR_SYSTEXT, COLOR_BACKGROUND);
+  setCursor_textGrid_small(45, 12);
+  display.print(F("DSYNTH"));
+  for (uint8_t m = 0; m < 2; m++) {
+    display.setTextColor(seq.temp_active_menu == MIXER_CH_DSYNTH + m ? RED : COLOR_SYSTEXT, COLOR_BACKGROUND);
+    setCursor_textGrid_small(45 + m * 4, 11);
+    display.print(m ? F("HI") : F("LO"));
+  }
+#endif
+
   // Reverb
-  if (seq.temp_active_menu == 11)
+  if (seq.temp_active_menu == MIXER_CH_REVERB)
     display.setTextColor(RED, COLOR_BACKGROUND);
   else
     display.setTextColor(COLOR_SYSTEXT, COLOR_BACKGROUND);
@@ -22181,7 +22209,7 @@ FLASHMEM void print_mixer_text()
   display.print(F("REVERB"));
 
   // Master
-  if (seq.temp_active_menu == 12)
+  if (seq.temp_active_menu == MIXER_CH_MASTER)
     display.setTextColor(RED, COLOR_BACKGROUND);
   else
     display.setTextColor(COLOR_SYSTEXT, COLOR_BACKGROUND);
@@ -22238,6 +22266,13 @@ FLASHMEM void print_mixer_text()
   setCursor_textGrid_small(41, 10);
   print_formatted_number(temp_int, 3);
 
+#ifdef LXR_DRUMS
+  setCursor_textGrid_small(45, 10);
+  print_formatted_number(synthdrums_volume[0], 3);
+  setCursor_textGrid_small(49, 10);
+  print_formatted_number(synthdrums_volume[1], 3);
+#endif
+
   // reverb
   setCursor_textGrid_small(38, 20);
   print_formatted_number(configuration.fx.reverb_level, 3);
@@ -22286,7 +22321,7 @@ FLASHMEM void UI_func_mixer(uint8_t param)
     if (e.turned) {
       if (!seq.edit_state) // select channel
       {
-        seq.temp_active_menu = constrain(seq.temp_active_menu + e.dir, 0, 12);
+        seq.temp_active_menu = constrain(seq.temp_active_menu + e.dir, 0, MIXER_CH_MASTER);
       }
       else
       {
@@ -22324,11 +22359,19 @@ FLASHMEM void UI_func_mixer(uint8_t param)
           master_mixer_r.gain(MASTER_MIX_CH_DRUMS, volume_transform(seq.drums_volume));
           master_mixer_l.gain(MASTER_MIX_CH_DRUMS, volume_transform(seq.drums_volume));
         }
-        else if (seq.temp_active_menu == 11) // reverb level
+#ifdef LXR_DRUMS
+        else if (seq.temp_active_menu == MIXER_CH_DSYNTH || seq.temp_active_menu == MIXER_CH_DSYNTH + 1) // synthesized drums
+        {
+          uint8_t& volume = synthdrums_volume[seq.temp_active_menu - MIXER_CH_DSYNTH];
+          volume = constrain(volume + e.dir * e.speed, SOUND_INTENSITY_MIN, SOUND_INTENSITY_MAX);
+          synthdrums_update_volume();
+        }
+#endif
+        else if (seq.temp_active_menu == MIXER_CH_REVERB) // reverb level
         {
           configuration.fx.reverb_level = constrain(configuration.fx.reverb_level + e.dir * e.speed, REVERB_LEVEL_MIN, REVERB_LEVEL_MAX);
         }
-        else if (seq.temp_active_menu == 12) // master level
+        else if (seq.temp_active_menu == MIXER_CH_MASTER) // master level
         {
           configuration.sys.vol = constrain(configuration.sys.vol + e.dir * e.speed, VOLUME_MIN, VOLUME_MAX);
         }
@@ -22417,7 +22460,17 @@ FLASHMEM void UI_func_mixer(uint8_t param)
       master_mixer_r.gain(MASTER_MIX_CH_DRUMS, volume_transform(mapfloat(temp_int, 0, 100, 0.0, VOL_MAX_FLOAT)));
       master_mixer_l.gain(MASTER_MIX_CH_DRUMS, volume_transform(mapfloat(temp_int, 0, 100, 0.0, VOL_MAX_FLOAT)));
     }
-    else if (seq.temp_active_menu == 11 && seq.edit_state) // reverb level
+#ifdef LXR_DRUMS
+    else if ((seq.temp_active_menu == MIXER_CH_DSYNTH || seq.temp_active_menu == MIXER_CH_DSYNTH + 1) && seq.edit_state)
+    {
+      const uint8_t m = seq.temp_active_menu - MIXER_CH_DSYNTH;
+      display.setTextColor(COLOR_SYSTEXT, COLOR_BACKGROUND);
+      display_bar_int("", synthdrums_volume[m], 1.0, SOUND_INTENSITY_MIN, SOUND_INTENSITY_MAX, 3, false, false, false);
+      setCursor_textGrid(1, 1);
+      display.print(m ? F("DSYNTH HI") : F("DSYNTH LO"));
+    }
+#endif
+    else if (seq.temp_active_menu == MIXER_CH_REVERB && seq.edit_state) // reverb level
     {
       display.setTextColor(COLOR_SYSTEXT, COLOR_BACKGROUND);
       setCursor_textGrid(1, 1);
@@ -22426,7 +22479,7 @@ FLASHMEM void UI_func_mixer(uint8_t param)
       master_mixer_r.gain(MASTER_MIX_CH_REVERB, volume_transform(mapfloat(configuration.fx.reverb_level, REVERB_LEVEL_MIN, REVERB_LEVEL_MAX, 0.0, VOL_MAX_FLOAT)));
       master_mixer_l.gain(MASTER_MIX_CH_REVERB, volume_transform(mapfloat(configuration.fx.reverb_level, REVERB_LEVEL_MIN, REVERB_LEVEL_MAX, 0.0, VOL_MAX_FLOAT)));
     }
-    else if (seq.temp_active_menu == 12 && seq.edit_state) // master volume
+    else if (seq.temp_active_menu == MIXER_CH_MASTER && seq.edit_state) // master volume
     {
       display.setTextColor(COLOR_SYSTEXT, COLOR_BACKGROUND);
       setCursor_textGrid(1, 1);
@@ -28099,7 +28152,7 @@ FLASHMEM void _draw_volmeter(int x, int y, uint8_t meter, float height)
 
 FLASHMEM void draw_volmeters_mixer()
 {
-  float meters[15] = {
+  float meters[15 + MIXER_DSYNTH_CHANNELS] = {
     microdexed_peak_0.read(),
     microdexed_peak_1.read(),
      #if (NUM_DEXED>2)
@@ -28116,6 +28169,10 @@ FLASHMEM void draw_volmeters_mixer()
     mapfloat(ts.msp_peak[0], 0, 127, 0.0, 1.0),
     mapfloat(ts.msp_peak[1], 0, 127, 0.0, 1.0),
     drum_mixer_peak_l.available() && drum_mixer_peak_r.available() ? (drum_mixer_peak_l.read() + drum_mixer_peak_r.read()) / 2 : 0,
+#ifdef LXR_DRUMS
+    (lxr_drums_peak[0].read() + lxr_drums_peak[1].read()) / 2,
+    (lxr_drums_peak[2].read() + lxr_drums_peak[3].read()) / 2,
+#endif
     reverb_return_peak_l.read(),
     reverb_return_peak_r.read(),
     master_peak_l.read(),
@@ -28127,7 +28184,7 @@ FLASHMEM void draw_volmeters_mixer()
 
   // Instruments
   int y = 92;
-  for (uint8_t i = 0; i < 11; i++) {
+  for (uint8_t i = 0; i < 11 + MIXER_DSYNTH_CHANNELS; i++) {
     int x = CHAR_width_small * i * 4 + CHAR_width_small;
 
     // draw text
@@ -28146,10 +28203,10 @@ FLASHMEM void draw_volmeters_mixer()
     // draw text
     display.setCursor(x, y + 4);
 
-    int height = mapfloat(meters[i + 1], 0.0, 1.0, 0, 65);
+    int height = mapfloat(meters[i + 1 + MIXER_DSYNTH_CHANNELS], 0.0, 1.0, 0, 65);
 
     // draw bar
-    _draw_volmeter(x, y, i + 1, height);
+    _draw_volmeter(x, y, i + 1 + MIXER_DSYNTH_CHANNELS, height);
   }
 }
 

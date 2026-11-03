@@ -262,6 +262,7 @@ AudioMixer<14> sidechain_mixer_l;
 AudioSynthBraids* synthBraids[NUM_BRAIDS];
 #ifdef LXR_DRUMS
 AudioSynthLXR lxr_drums;	// synthesized drums (the LXR V2 drum voices)
+AudioAnalyzePeak lxr_drums_peak[4];	// their LO (left, right) and HI mixes (the mixer page)
 #endif
 AudioMixer<NUM_BRAIDS> braids_mixer;
 AudioMixer<4>* braids_mixer_filter[NUM_BRAIDS];
@@ -605,8 +606,14 @@ const AudioConnection patchCord[] = {
          {drum_mixer_r, 0, master_mixer_r, MASTER_MIX_CH_DRUMS},
          {drum_mixer_l, 0, master_mixer_l, MASTER_MIX_CH_DRUMS},
 #ifdef LXR_DRUMS
-         {lxr_drums, 0, master_mixer_l, MASTER_MIX_CH_LXR},
-         {lxr_drums, 1, master_mixer_r, MASTER_MIX_CH_LXR},
+         {lxr_drums, 2, master_mixer_l, MASTER_MIX_CH_LXR},
+         {lxr_drums, 3, master_mixer_r, MASTER_MIX_CH_LXR},
+         {lxr_drums, 4, master_mixer_l, MASTER_MIX_CH_LXR2},
+         {lxr_drums, 5, master_mixer_r, MASTER_MIX_CH_LXR2},
+         {lxr_drums, 2, lxr_drums_peak[0], 0},
+         {lxr_drums, 3, lxr_drums_peak[1], 0},
+         {lxr_drums, 4, lxr_drums_peak[2], 0},
+         {lxr_drums, 5, lxr_drums_peak[3], 0},
          {lxr_drums, 0, reverb_mixer_l, REVERB_MIX_CH_LXR},
          {lxr_drums, 1, reverb_mixer_r, REVERB_MIX_CH_LXR},
 #endif
@@ -2143,8 +2150,7 @@ create_audio_ambient_garden_chain();
   master_mixer_l.gain(MASTER_MIX_CH_BRAIDS, VOL_MAX_FLOAT);
 
 #ifdef LXR_DRUMS
-  master_mixer_r.gain(MASTER_MIX_CH_LXR, VOL_MAX_FLOAT);
-  master_mixer_l.gain(MASTER_MIX_CH_LXR, VOL_MAX_FLOAT);
+  synthdrums_update_volume();
   synthdrums_update_sends();
 #endif
 
