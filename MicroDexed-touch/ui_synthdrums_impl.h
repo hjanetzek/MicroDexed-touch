@@ -282,6 +282,20 @@ FLASHMEM static void sd_build_page(void)
     ui.addEditor("REVERB", 0, 100, &synthdrums_reverb_send, NULL, send_set);
     ui.addEditor("DELAY 1", 0, 100, &synthdrums_delay_send[0], NULL, send_set);
     ui.addEditor("DELAY 2", 0, 100, &synthdrums_delay_send[1], NULL, send_set);
+    // the mixer page's two channels: which voices play in DSYNTH LO and HI
+    ui.printLn("Mixer");
+    ui.addEditor("SPLIT", 0, LXR_SPLIT_MODES - 1, &synthdrums_split, NULL,
+      [](Editor* e, int16_t value) { synthdrums_split = value; synthdrums_update_split(); },
+      [](Editor* e, bool refresh) {
+        prepare_multi_options(e, refresh);
+        display.print(synthdrums_split == LXR_SPLIT_KIT ? F("[KIT    ]") : synthdrums_split == LXR_SPLIT_LO ? F("[ALL LO ]") : F("[ENGINE ]"));
+      });
+    ui.addEditor("FX MIX", 0, 1, &synthdrums_fx_mix, NULL,
+      [](Editor* e, int16_t value) { synthdrums_fx_mix = value; synthdrums_update_split(); },
+      [](Editor* e, bool refresh) {
+        prepare_multi_options(e, refresh);
+        display.print(synthdrums_fx_mix ? F("[HI     ]") : F("[LO     ]"));
+      });
     // the voice the instrument "SYN" (sequencer, MIDI channel 14) plays
     ui.printLn("Instrument");
     ui.addEditor("NOTE VOICE", 0, LXR_ENGINE_TRACKS - 1,

@@ -33,6 +33,15 @@ extern uint8_t synthdrums_reverb_send;
 extern uint8_t synthdrums_delay_send[2];
 void synthdrums_update_sends(void);
 
+// the mixer: the LO and HI mixes' volumes (0..100, MASTER_MIX_CH_LXR, _LXR2),
+// which voices play in which (LXR_SPLIT_*) and the FX bus' mix (0 LO, 1 HI);
+// saved with the kit in the performance
+extern uint8_t synthdrums_volume[2];
+extern uint8_t synthdrums_split;
+extern uint8_t synthdrums_fx_mix;
+void synthdrums_update_volume(void);
+void synthdrums_update_split(void);
+
 // a voice's pan, amp attack or decay (the hi-hats: closed / open decay), for the
 // APC's per-sample faders; value 0..127. false: no such parameter
 enum { SYNTHDRUMS_PAN, SYNTHDRUMS_ATTACK, SYNTHDRUMS_DECAY };
