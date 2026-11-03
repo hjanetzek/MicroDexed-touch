@@ -6,8 +6,10 @@
    hi-hat engine, ENGINE; 7: slot 6's second trigger, the open hi-hat),
    laid out as the LXR's voice pages of its engine: 8 sub pages (oscillator,
    amp EG, modulation, FM / noise, transient, filter, LFO, mix), 4 of them on
-   screen. Long push: play the voice. Kits: the slots in /SYNTHKITS (load
-   by turning KIT, SAVE opens UI_func_save_synth_kit: slot and name).
+   screen. Long push: play the voice. Kits: the slots of the banks in
+   /SYNTHKITS (turning KIT loads the kits of all banks, SAVE opens
+   UI_func_save_synth_kit: bank, slot and name; UI_func_synth_kits in
+   Load/Save as "Name Braids": turning loads the kits, push names and saves).
 */
 #ifndef UI_SYNTHDRUMS_IMPL_H_
 #define UI_SYNTHDRUMS_IMPL_H_
@@ -22,15 +24,20 @@ extern AudioSynthLXR lxr_drums;
 static uint8_t sd_voice = 0;  // the LXR's voice page: 0..5, 6 the open hi-hat
 static uint8_t sd_half = 0;   // sub pages 0..3 or 4..7, 2: the global settings
 static uint8_t sd_sub = 0;    // the sub page controllers edit (its half is shown)
-static uint8_t sd_slot = 0;   // the kit slot shown, loaded or saved last
+static int16_t sd_slot = 0;   // the kit shown, loaded or saved last (bank * 100 + slot)
 static char sd_slot_name[9];  // its kit name, "" if empty
-static bool sd_slot_read = false;
 
 FLASHMEM static void sd_read_slot_name(void)
 {
   if (!get_sd_synthdrums_slot_name(sd_slot, sd_slot_name))
     sd_slot_name[0] = '\0';
-  sd_slot_read = true;
+}
+
+// a kit as "BANK NN", the bank name cut to width
+FLASHMEM static void sd_kit_text(char* text, size_t size, int16_t kit, uint8_t width)
+{
+  snprintf(text, size, "%-*.*s %02d", width, width, get_sd_synthdrums_bank_name(kit / SYNTHDRUMS_KIT_SLOTS),
+           kit % SYNTHDRUMS_KIT_SLOTS);
 }
 
 // the track each voice page plays (the open hi-hat page: the open hi-hat)
@@ -137,22 +144,22 @@ FLASHMEM static void sd_build_page(void)
   setCursor_textGrid_small(13, 0);
   display.print(synthdrums_kit_name);
 
-  // the kit slots: turning loads the slot (if not empty)
-  if (!sd_slot_read)
-    sd_read_slot_name();
+  // the kits of all banks: turning loads the next one (the title shows its name)
   ui.setCursor(27, 0);
-  ui.addEditor("", 0, SYNTHDRUMS_KIT_SLOTS - 1,
+  ui.addEditor("", 0, get_sd_synthdrums_bank_count() * SYNTHDRUMS_KIT_SLOTS - 1,
     [](Editor* e) -> int16_t { return sd_slot; },
     [](Editor* e, int16_t value) {
-      sd_slot = value;
-      sd_read_slot_name();
-      if (sd_slot_name[0] && load_sd_synthdrums_slot(sd_slot))
+      const int16_t kit = next_sd_synthdrums_kit(sd_slot, value > sd_slot ? 1 : -1);
+      if (kit >= 0 && load_sd_synthdrums_slot(kit)) {
+        sd_slot = kit;
         sd_build_page();
+      }
     },
     [](Editor* e, bool refresh) {
       prepare_multi_options(e, refresh);
-      char field[16];
-      snprintf(field, sizeof field, "[%02u %-8.8s]", sd_slot, sd_slot_name[0] ? sd_slot_name : "-EMPTY-");
+      char text[16], field[16];
+      sd_kit_text(text, sizeof text, sd_slot, 8);
+      snprintf(field, sizeof field, "[%s]", text);
       display.setTextColor(GREY1, COLOR_BACKGROUND);
       display.print(F("KIT "));
       setModeColor(e->select_id);
@@ -238,23 +245,21 @@ FLASHMEM static void sd_build_page(void)
     // kit morph: the kit's sound moves towards the morph kit (a kit slot)
     // with the morph amount (the first global)
     ui.printLn("Morph");
-    ui.addEditor("", -1, SYNTHDRUMS_KIT_SLOTS - 1,
+    ui.addEditor("", -1, get_sd_synthdrums_bank_count() * SYNTHDRUMS_KIT_SLOTS - 1,
       [](Editor* e) -> int16_t { return synthdrums_morph_slot; },
       [](Editor* e, int16_t value) {
-        // empty slots are skipped
-        const int8_t dir = value > synthdrums_morph_slot ? 1 : -1;
-        while (value >= 0 && value < SYNTHDRUMS_KIT_SLOTS && !load_sd_synthdrums_morph_slot(value))
-          value += dir;
-        if (value < 0 || value >= SYNTHDRUMS_KIT_SLOTS)
-          load_sd_synthdrums_morph_slot(-1);
+        // the kits of all banks (empty slots skipped), before the first: none
+        load_sd_synthdrums_morph_slot(next_sd_synthdrums_kit(synthdrums_morph_slot, value > synthdrums_morph_slot ? 1 : -1));
       },
       [](Editor* e, bool refresh) {
         prepare_multi_options(e, refresh);
-        char field[16];
+        char text[16], field[28];
         if (synthdrums_morph_slot < 0)
-          snprintf(field, sizeof field, "[-- %-8.8s]", "NONE");
-        else
-          snprintf(field, sizeof field, "[%02d %-8.8s]", synthdrums_morph_slot, synthdrums_morph_name);
+          snprintf(field, sizeof field, "[%-20s]", "NONE");
+        else {
+          sd_kit_text(text, sizeof text, synthdrums_morph_slot, 8);
+          snprintf(field, sizeof field, "[%s %-8.8s]", text, synthdrums_morph_name);
+        }
         display.print(field);
         display.setTextColor(COLOR_SYSTEXT, COLOR_BACKGROUND);
         display.print(F(" MORPH KIT"));  // the field is wider than the label column
@@ -341,9 +346,11 @@ FLASHMEM void UI_func_synth_drums(uint8_t param)
   }
 }
 
-// saving the kit: the slot (encoder), then its name (encoder or touch
-// typewriter), as the other name pages (UI_func_set_braids_name)
-FLASHMEM void UI_func_save_synth_kit(uint8_t param)
+// the kit slots of all banks: the slot (encoder), push: its name (encoder or
+// touch typewriter), push: saved, as the other name pages
+// (UI_func_set_braids_name). load: turning loads the kits (Load/Save, "Synth
+// Kits"); without: saving the kit played (the Synth Drums page's SAVE)
+FLASHMEM static void sd_kit_page(bool load)
 {
   static uint8_t mode;  // 0: slot, 2: name, 0xff: saved
   if (LCDML.FUNC_setup()) {
@@ -354,8 +361,13 @@ FLASHMEM void UI_func_save_synth_kit(uint8_t param)
     display.setTextColor(COLOR_SYSTEXT, COLOR_BACKGROUND);
     mode = 0;
     setCursor_textGrid(1, 1);
-    display.print(F("Save Synth Kit"));
-    helptext_r(F("SELECT KIT SLOT WITH ENC[R]"));
+    if (load)
+      display.print(F("Synth Kits"));
+    else
+      display.print(F("Save Synth Kit"));
+    helptext_r(load ? F("ENC[R]: LOAD, PUSH: NAME+SAVE") : F("SELECT KIT SLOT WITH ENC[R]"));
+    scan_sd_synthdrums_banks();
+    sd_slot = constrain(sd_slot, 0, get_sd_synthdrums_bank_count() * SYNTHDRUMS_KIT_SLOTS - 1);
     sd_read_slot_name();
   }
   if (LCDML.FUNC_loop()) {
@@ -364,8 +376,10 @@ FLASHMEM void UI_func_save_synth_kit(uint8_t param)
     const EncoderEvents e = getEncoderEvents(ENC_R);
     if (e.turned) {
       if (mode == 0) {
-        sd_slot = constrain(sd_slot + e.dir, 0, SYNTHDRUMS_KIT_SLOTS - 1);
+        sd_slot = constrain(sd_slot + e.dir * e.speed, 0, get_sd_synthdrums_bank_count() * SYNTHDRUMS_KIT_SLOTS - 1);
         sd_read_slot_name();
+        if (load && sd_slot_name[0])
+          load_sd_synthdrums_slot(sd_slot);
       }
       else if (mode == 2)
         UI_select_name(2, 4, 8, false);
@@ -383,6 +397,10 @@ FLASHMEM void UI_func_save_synth_kit(uint8_t param)
           if (ok)
             print_OK();
           delay(MESSAGE_WAIT_TIME);
+          if (load) {
+            LCDML.FUNC_goBackToMenu();
+            return;
+          }
           LCDML.OTHER_jumpToFunc(UI_func_synth_drums);
           return;
         }
@@ -399,11 +417,14 @@ FLASHMEM void UI_func_save_synth_kit(uint8_t param)
     }
 
     if (mode == 0) {
+      // the slot and its kit (as the other name pages), the bank after the title
       setCursor_textGrid(1, 2);
       display.setTextColor(COLOR_PITCHSMP, COLOR_BACKGROUND);
-      print_formatted_number(sd_slot, 2);
+      print_formatted_number(sd_slot % SYNTHDRUMS_KIT_SLOTS, 2);
       display.setTextColor(COLOR_SYSTEXT, COLOR_BACKGROUND);
       show(2, 4, 8, sd_slot_name[0] ? sd_slot_name : "-EMPTY-");
+      display.setTextColor(GREY1, COLOR_BACKGROUND);
+      show(1, 16, 8, get_sd_synthdrums_bank_name(sd_slot / SYNTHDRUMS_KIT_SLOTS));
     }
   }
   if (LCDML.FUNC_close()) {
@@ -414,6 +435,16 @@ FLASHMEM void UI_func_save_synth_kit(uint8_t param)
   }
 }
 
+FLASHMEM void UI_func_save_synth_kit(uint8_t param)
+{
+  sd_kit_page(false);
+}
+
+FLASHMEM void UI_func_synth_kits(uint8_t param)
+{
+  sd_kit_page(true);
+}
+
 #else
 
 // without LXR_DRUMS the menu entries are hidden (COND_synth_drums, COND_hide)
@@ -422,6 +453,10 @@ FLASHMEM void UI_func_synth_drums(uint8_t param)
 }
 
 FLASHMEM void UI_func_save_synth_kit(uint8_t param)
+{
+}
+
+FLASHMEM void UI_func_synth_kits(uint8_t param)
 {
 }
 
