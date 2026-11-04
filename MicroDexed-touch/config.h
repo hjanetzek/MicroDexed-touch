@@ -256,6 +256,20 @@ extern bool esp_draw;
 // LXR_SYNTH_MIDI_CHANNEL (the voice: synthdrums_note_track)
 #ifdef LXR_DRUMS
 #define MDT_INST_SYNTHDRUMS 10
+#endif
+// SYNTH PLUGINS (SYNTH_PLUGINS, plugins.h): synths compiled into MDT,
+// selected at runtime into slots; slot s is sequencer instrument
+// MDT_INST_PLUGIN + s (11, 12, ...: up to 15), on its MIDI channel (default
+// DEFAULT_PLUGIN_MIDI_CHANNEL + s, saved with the performance)
+#ifdef SYNTH_PLUGINS
+#define NUM_PLUGIN_SLOTS 1
+#define MDT_INST_PLUGIN 11
+#define DEFAULT_PLUGIN_MIDI_CHANNEL 15
+// the plugins compiled in, each behind its flag
+#define PLUGIN_TESTSINE  // a sine with an envelope (the slots' test plugin)
+#define PLUGIN_MINISUB   // a small subtractive synth (2 oscillators, SVF, 2 envelopes, 8 voices)
+#define MDT_INST_LAST_INTERNAL (MDT_INST_PLUGIN + NUM_PLUGIN_SLOTS - 1)
+#elif defined(LXR_DRUMS)
 #define MDT_INST_LAST_INTERNAL MDT_INST_SYNTHDRUMS
 #else
 #define MDT_INST_LAST_INTERNAL MDT_INST_ANALOG
@@ -1296,6 +1310,10 @@ enum master_mixer_ports
   MASTER_MIX_CH_LXR,   // the synthesized drums' LO mix
   MASTER_MIX_CH_LXR2,  // their HI mix
 #endif
+#ifdef SYNTH_PLUGINS
+  MASTER_MIX_CH_PLUGIN,  // the plugin slots, one each
+  MASTER_MIX_CH_PLUGIN_LAST = MASTER_MIX_CH_PLUGIN + NUM_PLUGIN_SLOTS - 1,
+#endif
   MASTER_MIX_CH_MAX,
 };
 
@@ -1319,6 +1337,10 @@ enum reverb_mixer_ports
     REVERB_MIX_CH_ANALOG,       
 #ifdef LXR_DRUMS
   REVERB_MIX_CH_LXR,
+#endif
+#ifdef SYNTH_PLUGINS
+  REVERB_MIX_CH_PLUGIN,  // the plugin slots, one each
+  REVERB_MIX_CH_PLUGIN_LAST = REVERB_MIX_CH_PLUGIN + NUM_PLUGIN_SLOTS - 1,
 #endif
   REVERB_MIX_CH_MAX,
 };
@@ -1432,6 +1454,7 @@ extern uint8_t selected_category_count;
 #define TRIO_DELAY_SLOT   30
 #define ANALOG_DELAY_SLOT 31
 #define LXR_DELAY_SLOT    32  // and 33: the synthesized drums' left and right
+#define PLUGIN_DELAY_SLOT 34  // and 35: plugin slot 1's left and right (slot 2: 36, 37)
 
 #define NUM_TRIO   8
 #define NUM_ANALOG 8

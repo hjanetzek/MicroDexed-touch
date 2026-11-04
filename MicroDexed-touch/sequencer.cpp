@@ -65,6 +65,9 @@ extern void handleStop(void);
 extern void handleStart(void);
 
 #include "livesequencer.h"
+#ifdef SYNTH_PLUGINS
+#include "plugins.h"
+#endif
 extern LiveSequencer liveSeq;
 
 sequencer_t seq;
@@ -670,6 +673,11 @@ FLASHMEM void arp_track(uint8_t d)
       handleNoteOn(LXR_SYNTH_MIDI_CHANNEL, transformedNote, velocity, 0);
     }
 #endif
+#ifdef SYNTH_PLUGINS
+    else if (seq.instrument[d] >= MDT_INST_PLUGIN && seq.instrument[d] < MDT_INST_PLUGIN + NUM_PLUGIN_SLOTS) {
+      handleNoteOn(plugin_slot[seq.instrument[d] - MDT_INST_PLUGIN].midi_channel, transformedNote, velocity, 0);
+    }
+#endif
     else if (seq.instrument[d] == 5) {
       handleNoteOn(braids_osc.midi_channel, transformedNote, velocity, 4);
     }
@@ -774,6 +782,13 @@ FLASHMEM void process_instrument_track(uint8_t d, int tr)
                    check_vel_variation(seq.current_pattern[d], seq.vel[seq.current_pattern[d]][seq.step]), 0);
     }
 #endif
+#ifdef SYNTH_PLUGINS
+    else if (seq.instrument[d] >= MDT_INST_PLUGIN && seq.instrument[d] < MDT_INST_PLUGIN + NUM_PLUGIN_SLOTS) {
+      handleNoteOn(plugin_slot[seq.instrument[d] - MDT_INST_PLUGIN].midi_channel,
+                   isNoise ? seq.note_data[seq.current_pattern[d]][seq.step] : transformedNote,
+                   check_vel_variation(seq.current_pattern[d], seq.vel[seq.current_pattern[d]][seq.step]), 0);
+    }
+#endif
 
     else if (seq.instrument[d] > 5 && seq.instrument[d] < 6 + NUM_MULTISAMPLES) {
       handleNoteOn(msp[seq.instrument[d] - 6].midi_channel, isNoise ? seq.note_data[seq.current_pattern[d]][seq.step] : transformedNote,
@@ -853,6 +868,12 @@ FLASHMEM void process_chord_track(uint8_t d, int tr)
 #ifdef LXR_DRUMS
       else if (seq.instrument[d] == MDT_INST_SYNTHDRUMS) {
         handleNoteOn(LXR_SYNTH_MIDI_CHANNEL, note,
+                     check_vel_variation(seq.current_pattern[d], seq.chord_vel), 0);
+      }
+#endif
+#ifdef SYNTH_PLUGINS
+      else if (seq.instrument[d] >= MDT_INST_PLUGIN && seq.instrument[d] < MDT_INST_PLUGIN + NUM_PLUGIN_SLOTS) {
+        handleNoteOn(plugin_slot[seq.instrument[d] - MDT_INST_PLUGIN].midi_channel, note,
                      check_vel_variation(seq.current_pattern[d], seq.chord_vel), 0);
       }
 #endif
@@ -1058,6 +1079,13 @@ FLASHMEM static inline void sendNoteOff(uint8_t instrument, uint8_t note, uint8_
     if (force || ticks == ticks_max)
       handleNoteOff(analog_osc.midi_channel, note, 0, 0);
   }
+#ifdef SYNTH_PLUGINS
+  else if (instrument >= MDT_INST_PLUGIN && instrument < MDT_INST_PLUGIN + NUM_PLUGIN_SLOTS) // synth plugin slots
+  {
+    if (force || ticks == ticks_max)
+      handleNoteOff(plugin_slot[instrument - MDT_INST_PLUGIN].midi_channel, note, 0, 0);
+  }
+#endif
   else if (instrument > 5 && instrument < 6 + NUM_MULTISAMPLES) // MultiSampler (not TRIO, ANALOG, ... after them)
   {
     // no tick condition in original
@@ -1599,6 +1627,10 @@ FLASHMEM bool seq_track_output(uint8_t track, uint8_t* channel, uint8_t* device)
 #ifdef LXR_DRUMS
   else if (i == MDT_INST_SYNTHDRUMS)
     *channel = LXR_SYNTH_MIDI_CHANNEL;
+#endif
+#ifdef SYNTH_PLUGINS
+  else if (i >= MDT_INST_PLUGIN && i < MDT_INST_PLUGIN + NUM_PLUGIN_SLOTS)
+    *channel = plugin_slot[i - MDT_INST_PLUGIN].midi_channel;
 #endif
   else if (i > 5 && i < 6 + NUM_MULTISAMPLES)
     *channel = msp[i - 6].midi_channel;

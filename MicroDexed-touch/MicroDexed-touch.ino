@@ -152,6 +152,9 @@ using namespace TeensyTimerTool;
 #include <synth_lxr.h>
 #include "synthdrums.h"
 #endif
+#ifdef SYNTH_PLUGINS
+#include "plugins.h"
+#endif
 #include "MultiBandCompressor.h" 
 #include "PitchSamplePlayer.h"
 #include "livesequencer.h"
@@ -263,6 +266,10 @@ AudioSynthBraids* synthBraids[NUM_BRAIDS];
 #ifdef LXR_DRUMS
 AudioSynthLXR lxr_drums;	// synthesized drums (the LXR V2 drum voices)
 AudioAnalyzePeak lxr_drums_peak[4];	// their LO (left, right) and HI mixes (the mixer page)
+#endif
+#ifdef SYNTH_PLUGINS
+AudioPluginSlot plugin_audio[NUM_PLUGIN_SLOTS];	// the synth plugin slots (plugins.h)
+AudioAnalyzePeak plugin_peak[NUM_PLUGIN_SLOTS][2];	// their left and right (the mixer page)
 #endif
 AudioMixer<NUM_BRAIDS> braids_mixer;
 AudioMixer<4>* braids_mixer_filter[NUM_BRAIDS];
@@ -617,6 +624,22 @@ const AudioConnection patchCord[] = {
          {lxr_drums, 0, reverb_mixer_l, REVERB_MIX_CH_LXR},
          {lxr_drums, 1, reverb_mixer_r, REVERB_MIX_CH_LXR},
 #endif
+#ifdef SYNTH_PLUGINS
+         {plugin_audio[0], 0, master_mixer_l, MASTER_MIX_CH_PLUGIN},
+         {plugin_audio[0], 1, master_mixer_r, MASTER_MIX_CH_PLUGIN},
+         {plugin_audio[0], 0, reverb_mixer_l, REVERB_MIX_CH_PLUGIN},
+         {plugin_audio[0], 1, reverb_mixer_r, REVERB_MIX_CH_PLUGIN},
+         {plugin_audio[0], 0, plugin_peak[0][0], 0},
+         {plugin_audio[0], 1, plugin_peak[0][1], 0},
+#if NUM_PLUGIN_SLOTS > 1
+         {plugin_audio[1], 0, master_mixer_l, MASTER_MIX_CH_PLUGIN + 1},
+         {plugin_audio[1], 1, master_mixer_r, MASTER_MIX_CH_PLUGIN + 1},
+         {plugin_audio[1], 0, reverb_mixer_l, REVERB_MIX_CH_PLUGIN + 1},
+         {plugin_audio[1], 1, reverb_mixer_r, REVERB_MIX_CH_PLUGIN + 1},
+         {plugin_audio[1], 0, plugin_peak[1][0], 0},
+         {plugin_audio[1], 1, plugin_peak[1][1], 0},
+#endif
+#endif
          {drum_mixer_r, 0, drum_mixer_peak_r, 0},
          {drum_mixer_l, 0, drum_mixer_peak_l, 0},
 
@@ -885,6 +908,13 @@ FLASHMEM void create_audio_dexed_chain(uint8_t instance_id)
       dynamicConnections.emplace_back(new AudioConnection(lxr_drums, 0, *global_delay_in_mixer[d], LXR_DELAY_SLOT));
       dynamicConnections.emplace_back(new AudioConnection(lxr_drums, 1, *global_delay_in_mixer[d], LXR_DELAY_SLOT + 1));
     }
+#endif
+#if defined(SYNTH_PLUGINS) && DELAY_MIX_CH_MAX > PLUGIN_DELAY_SLOT + 2 * NUM_PLUGIN_SLOTS - 1
+    for (uint8_t d = 0; d < 2; d++)
+      for (uint8_t p = 0; p < NUM_PLUGIN_SLOTS; p++) {
+        dynamicConnections.emplace_back(new AudioConnection(plugin_audio[p], 0, *global_delay_in_mixer[d], PLUGIN_DELAY_SLOT + 2 * p));
+        dynamicConnections.emplace_back(new AudioConnection(plugin_audio[p], 1, *global_delay_in_mixer[d], PLUGIN_DELAY_SLOT + 2 * p + 1));
+      }
 #endif
   }
 
@@ -2152,6 +2182,9 @@ create_audio_ambient_garden_chain();
 #ifdef LXR_DRUMS
   synthdrums_update_volume();
   synthdrums_update_sends();
+#endif
+#ifdef SYNTH_PLUGINS
+  plugins_reset();
 #endif
 
 
@@ -4668,6 +4701,12 @@ FLASHMEM void handleNoteOn(byte inChannel, byte inNumber, byte inVelocity, byte 
     if (inChannel == LXR_SYNTH_MIDI_CHANNEL && inVelocity > 0)
       lxr_drums.noteOn(synthdrums_note_track, inVelocity, inNumber);
 #endif
+#ifdef SYNTH_PLUGINS
+    // the synth plugin slots on this channel (velocity 0: note-off); not
+    // the notes for external devices (the sequencer's USB, DIN, ... tracks)
+    if (device == 0)
+      plugin_midi_note_on(inChannel, inNumber, inVelocity);
+#endif
 
 
     //all "external" MIDI Devices
@@ -5440,6 +5479,10 @@ FLASHMEM void handleNoteOff(byte inChannel, byte inNumber, byte inVelocity, byte
   }
 
   midiNoteOff(inNumber, inVelocity, inChannel, device);
+#ifdef SYNTH_PLUGINS
+  if (device == 0)
+    plugin_midi_note_off(inChannel, inNumber);
+#endif
 
     // TRIO note-off
   if (trio_osc.midi_channel == MIDI_CHANNEL_OMNI || trio_osc.midi_channel == inChannel) {
@@ -5622,6 +5665,10 @@ FLASHMEM void handleControlChange(byte inChannel, byte inCtrl, byte inValue)
       lxr_drums.midiCC(inCtrl, inValue);
       return;
     }
+#endif
+#ifdef SYNTH_PLUGINS
+    // the synth plugin slots on this channel get every CC (and MDT's own below)
+    plugin_midi_control(inChannel, inCtrl, inValue);
 #endif
 
     // MDT internal CC

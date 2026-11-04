@@ -121,6 +121,9 @@ extern drum_config_t drum_config[NUM_DRUMSET_CONFIG];
 #include "granular.h"
 extern granular_params_t granular_params;
 #endif
+#ifdef SYNTH_PLUGINS
+#include "plugins.h"
+#endif
 
 // ===========================================================================
 //  LAYOUT
@@ -1059,6 +1062,11 @@ static FLASHMEM void _mdt_preview_release_all(void)
     else if (inst == 5) {
       handleNoteOff(braids_osc.midi_channel, n, 0, 4);
     }
+#ifdef SYNTH_PLUGINS
+    else if (inst >= MDT_INST_PLUGIN && inst < MDT_INST_PLUGIN + NUM_PLUGIN_SLOTS) {
+      handleNoteOff(plugin_slot[inst - MDT_INST_PLUGIN].midi_channel, n, 0, 0);
+    }
+#endif
     else if (inst > 5 && inst < 6 + NUM_MULTISAMPLES) {
       handleNoteOff(msp[inst - 6].midi_channel, n, 0, 0);
     }
@@ -1169,6 +1177,11 @@ static FLASHMEM void _mdt_preview_step(uint8_t row)
     else if (eff_inst == 5) {
       handleNoteOn(braids_osc.midi_channel, in_note, in_vel, 4);
     }
+#ifdef SYNTH_PLUGINS
+    else if (eff_inst >= MDT_INST_PLUGIN && eff_inst < MDT_INST_PLUGIN + NUM_PLUGIN_SLOTS) {
+      handleNoteOn(plugin_slot[eff_inst - MDT_INST_PLUGIN].midi_channel, in_note, in_vel, 0);
+    }
+#endif
     else if (eff_inst > 5 && eff_inst < 6 + NUM_MULTISAMPLES) {
       handleNoteOn(msp[eff_inst - 6].midi_channel, in_note, in_vel, 0);
     }

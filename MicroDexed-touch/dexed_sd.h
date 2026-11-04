@@ -131,6 +131,13 @@ extern int16_t synthdrums_morph_slot;
 extern char synthdrums_morph_name[9];
 bool load_sd_synthdrums_morph_slot(int16_t kit);
 #endif
+#ifdef SYNTH_PLUGINS
+// the synth plugin slots with the performance (plugins.json): per slot the
+// plugin's name, its parameters by name, MIDI channel, volume and sends.
+// Loading switches the slots; without the file: all empty (false)
+bool load_sd_plugins_json(uint8_t number);
+bool save_sd_plugins_json(uint8_t number);
+#endif
 bool load_sd_analog_json(uint8_t number);
 bool save_sd_analog_json(uint8_t number);
 

@@ -26,9 +26,9 @@
 #define _UI_H_
 
 #if defined MUSIKANDMORE
-  #define _LCDML_DISP_cnt 82 // the last LCDML_add() id
+  #define _LCDML_DISP_cnt 83 // the last LCDML_add() id
 #else
-  #define _LCDML_DISP_cnt 77 // the last LCDML_add() id
+  #define _LCDML_DISP_cnt 78 // the last LCDML_add() id
 #endif
 
 #define SCREENSAVER_INTERVAL_MS 40  // 25Hz refresh rate
@@ -272,6 +272,7 @@ void UI_func_trio(uint8_t param);
 void UI_func_analog(uint8_t param);
 void UI_func_analog_synths(uint8_t param);
 void UI_func_synth_drums(uint8_t param);
+void UI_func_plugins(uint8_t param);
 void UI_func_save_synth_kit(uint8_t param);
 // Seed TRIO/ANALOG with a default preset when the oscillator struct is still
 // all-zero (e.g. before the user opens the Analog Synths page and before

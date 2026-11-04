@@ -1305,6 +1305,10 @@ FLASHMEM static LCDML_FuncPtr_pu8 track_page(uint8_t track)
   if (i == MDT_INST_SYNTHDRUMS)
     return UI_func_synth_drums;
 #endif
+#ifdef SYNTH_PLUGINS
+  if (i >= MDT_INST_PLUGIN && i < MDT_INST_PLUGIN + NUM_PLUGIN_SLOTS)
+    return UI_func_plugins;
+#endif
 #ifdef GRANULAR
   if (i == 72)
     return UI_func_granular;
