@@ -775,7 +775,7 @@ FLASHMEM void process_instrument_track(uint8_t d, int tr)
     }
 #endif
 
-    else if (seq.instrument[d] > 5 && seq.instrument[d] < 16) {
+    else if (seq.instrument[d] > 5 && seq.instrument[d] < 6 + NUM_MULTISAMPLES) {
       handleNoteOn(msp[seq.instrument[d] - 6].midi_channel, isNoise ? seq.note_data[seq.current_pattern[d]][seq.step] : transformedNote,
         check_vel_variation(seq.current_pattern[d], seq.vel[seq.current_pattern[d]][seq.step]), 0);
     }
@@ -1058,7 +1058,7 @@ FLASHMEM static inline void sendNoteOff(uint8_t instrument, uint8_t note, uint8_
     if (force || ticks == ticks_max)
       handleNoteOff(analog_osc.midi_channel, note, 0, 0);
   }
-  else if (instrument > 5 && instrument < 16) // MultiSampler
+  else if (instrument > 5 && instrument < 6 + NUM_MULTISAMPLES) // MultiSampler (not TRIO, ANALOG, ... after them)
   {
     // no tick condition in original
     handleNoteOff(msp[instrument - 6].midi_channel, note, 0, 0);
@@ -1600,7 +1600,7 @@ FLASHMEM bool seq_track_output(uint8_t track, uint8_t* channel, uint8_t* device)
   else if (i == MDT_INST_SYNTHDRUMS)
     *channel = LXR_SYNTH_MIDI_CHANNEL;
 #endif
-  else if (i > 5 && i < 16)
+  else if (i > 5 && i < 6 + NUM_MULTISAMPLES)
     *channel = msp[i - 6].midi_channel;
 #ifdef MIDI_DEVICE_USB_HOST
   else if (i > 15 && i < 32) {

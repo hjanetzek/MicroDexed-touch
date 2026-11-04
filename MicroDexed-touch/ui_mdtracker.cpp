@@ -1059,7 +1059,7 @@ static FLASHMEM void _mdt_preview_release_all(void)
     else if (inst == 5) {
       handleNoteOff(braids_osc.midi_channel, n, 0, 4);
     }
-    else if (inst > 5 && inst < 16) {
+    else if (inst > 5 && inst < 6 + NUM_MULTISAMPLES) {
       handleNoteOff(msp[inst - 6].midi_channel, n, 0, 0);
     }
 #ifdef MIDI_DEVICE_USB_HOST
@@ -1169,7 +1169,7 @@ static FLASHMEM void _mdt_preview_step(uint8_t row)
     else if (eff_inst == 5) {
       handleNoteOn(braids_osc.midi_channel, in_note, in_vel, 4);
     }
-    else if (eff_inst > 5 && eff_inst < 16) {
+    else if (eff_inst > 5 && eff_inst < 6 + NUM_MULTISAMPLES) {
       handleNoteOn(msp[eff_inst - 6].midi_channel, in_note, in_vel, 0);
     }
 #ifdef MIDI_DEVICE_USB_HOST
